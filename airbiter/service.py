@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import logging
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -51,7 +52,9 @@ class Service:
         self._model_error: str | None = None
         self._model_lock = threading.Lock()
         self._chat_lock = threading.Lock()
-        self._chat_cache: dict[int, Any] = {}
+        # game_id -> Chat, kept warm so chats of the same PDF share the
+        # already-prefilled rulebook.
+        self._chat_cache: "OrderedDict[int, Any]" = OrderedDict()
         self._generation_lock = threading.Lock()
         self._active: dict[str, Any] = {}
 
@@ -135,7 +138,7 @@ class Service:
 
     def delete_game(self, game_id: int) -> None:
         with self._chat_lock:
-            self._chat_cache.clear()
+            self._chat_cache.pop(game_id, None)
         self.store.delete_game(game_id)
 
     def get_game(self, game_id: int) -> dict[str, Any] | None:
@@ -162,14 +165,22 @@ class Service:
             return None
         return self.store.get_game(chat["game_id"])
 
-    def _get_chat(self, chat_id: int, n_ctx: int):
+    def _get_chat(self, game_id: int, n_ctx: int):
+        """Return the shared Chat for this PDF, creating it if needed.
+
+        The Chat is deliberately keyed by game, not by chat: every chat of a
+        PDF reuses the same prefilled rulebook, so switching conversations only
+        costs re-prefilling the (small) conversation, not the whole book.
+        """
         with self._chat_lock:
-            chat = self._chat_cache.get(chat_id)
-            if chat is None:
-                # One live context at a time: its KV cache can be gigabytes.
-                self._chat_cache.clear()
-                chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
-                self._chat_cache[chat_id] = chat
+            chat = self._chat_cache.get(game_id)
+            if chat is not None:
+                self._chat_cache.move_to_end(game_id)
+                return chat
+            while len(self._chat_cache) >= max(1, config.MAX_LIVE_CONTEXTS):
+                self._chat_cache.popitem(last=False)
+            chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
+            self._chat_cache[game_id] = chat
             return chat
 
     # ------------------------------------------------------------- generation
@@ -195,7 +206,7 @@ class Service:
 
             n_ctx = self.engine.resolve_n_ctx(game.get("token_count") or 0)
             try:
-                chat = self._get_chat(chat_id, n_ctx)
+                chat = self._get_chat(game["id"], n_ctx)
             except Exception as exc:
                 log.warning("Could not create a %s-token context for chat %s: %s", n_ctx, chat_id, exc)
                 yield {

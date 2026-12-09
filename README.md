@@ -31,6 +31,10 @@ games (PDFs)  ->  chats  ->  conversation
 - **Inference** — one model is loaded once and shared. Context shifting is
   disabled so the rulebook is never silently evicted. The context window is
   sized from the rulebook; the app warns you if it cannot fit.
+- **Contexts** — one `Chat` (and KV cache) is kept per **PDF**, not per
+  conversation. Every chat of a book shares the already-prefilled rulebook, so
+  switching chats only re-prefills that chat's own messages. The number of warm
+  PDFs is capped by `AIRBITER_MAX_CONTEXTS` (default `2`).
 - **Interface** — `airbiter/server.py` serves the UI from `airbiter/web/` and
   exposes the games/chats API, streaming tokens and upload progress as NDJSON.
   The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.

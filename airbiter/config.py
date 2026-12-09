@@ -90,6 +90,11 @@ N_CTX_MAX: int | None = (
 # reasoning).
 CONVERSATION_BUDGET: int = 8192
 RESERVED_FOR_REPLY: int = 4096
+
+# One Chat (and therefore one KV cache) is kept per PDF, so switching between
+# chats of the same book only re-prefills the conversation, not the rulebook.
+# This caps how many PDFs stay warm at once to bound memory.
+MAX_LIVE_CONTEXTS: int = int(os.environ.get("AIRBITER_MAX_CONTEXTS", 2))
 N_THREADS: int | None = None
 
 # Enable the model's explicit reasoning channel where supported.

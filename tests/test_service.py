@@ -35,11 +35,13 @@ class _Engine:
     def __init__(self):
         self.model = types.SimpleNamespace(max_ctx=262144)
         self.chat = _Chat()
+        self.chats_created = 0
 
     def resolve_n_ctx(self, tokens):
         return 8192
 
     def new_chat(self, system_prompt=None, n_ctx=None):
+        self.chats_created += 1
         return self.chat
 
 
@@ -79,6 +81,34 @@ def test_ask_persists_and_streams(service):
     assert history[1]["role"] == "user"
     assert history[1]["content"][0]["text"].startswith("RULEBOOK")
     assert history[-1]["content"] == "What colour is the cat?"
+
+
+def test_chats_of_one_game_share_a_context(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    first = service.add_chat(game_id)
+    second = service.add_chat(game_id)
+
+    list(service.ask(first, "first question"))
+    list(service.ask(second, "second question"))
+
+    # One Chat for the PDF, reused by both conversations.
+    assert service.engine.chats_created == 1
+    assert len(service.engine.chat.calls) == 2
+
+
+def test_distinct_games_get_distinct_contexts(service):
+    game_a = service.store.add_game("A", "a.pdf")
+    game_b = service.store.add_game("B", "b.pdf")
+    service.store.update_game(game_a, status="ready", content=[], token_count=0)
+    service.store.update_game(game_b, status="ready", content=[], token_count=0)
+    chat_a = service.add_chat(game_a)
+    chat_b = service.add_chat(game_b)
+
+    list(service.ask(chat_a, "q"))
+    list(service.ask(chat_b, "q"))
+
+    assert service.engine.chats_created == 2
 
 
 def test_ask_renames_chat_from_first_question(service):
