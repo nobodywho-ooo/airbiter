@@ -99,6 +99,23 @@ Image cost for the `qwen3vl` projector is roughly
 `ceil(width / 32) * ceil(height / 32)` tokens. Set `AIRBITER_REASONING=0` to
 turn the reasoning channel off.
 
+Because the whole book is prefilled at once, a very large rulebook can still run
+out of GPU memory while being read even though the context size itself was
+accepted (Root RPG is ~167k tokens). When that happens the app reports it and
+the failure is visible instead of flashing by; using a smaller model or a
+smaller book is the workaround.
+
+## Logging
+
+Errors (including client-side ones, which are forwarded to the server) are
+written to the terminal and to the UI. Raise the level to see llama.cpp's own
+diagnostics:
+
+```sh
+AIRBITER_LOG_LEVEL=1 uv run airbiter     # everything, incl. llama.cpp
+AIRBITER_LOG_LEVEL=DEBUG uv run airbiter # named levels work too
+```
+
 ## Data
 
 Games, chats and messages live in a SQLite database under the platform data

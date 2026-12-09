@@ -163,6 +163,14 @@ def test_stop_and_delete_routes(server_url):
     assert status == 200
 
 
+def test_client_log_endpoint(server_url):
+    status, body = _post(
+        server_url + "/api/log", json.dumps({"level": "error", "message": "boom"}).encode()
+    )
+    assert status == 200
+    assert json.loads(body) == {"ok": True}
+
+
 def test_empty_question_is_rejected(server_url):
     request = urllib.request.Request(
         server_url + "/api/chats/5/ask", data=b"{}", method="POST"

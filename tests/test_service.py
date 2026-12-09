@@ -102,6 +102,16 @@ def test_generation_is_serialised(service):
     ]
 
 
+def test_explain_error_translates_oom():
+    from airbiter.service import explain_error
+
+    message = explain_error(
+        RuntimeError("Insufficient Memory (kIOGPUCommandBufferCallbackErrorOutOfMemory)")
+    )
+    assert "ran out of memory" in message
+    assert explain_error(ValueError("boom")) == "ValueError: boom"
+
+
 def test_ask_before_model_ready(service):
     service._model_ready = False
     assert list(service.ask(1, "hi")) == [

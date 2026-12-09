@@ -21,6 +21,27 @@ from .storage import Store
 
 log = logging.getLogger(__name__)
 
+_OOM_MARKERS = (
+    "OutOfMemory",
+    "Insufficient Memory",
+    "Insufficient memory for context",
+    "Decode Error -3",
+    "failed decoding",
+)
+
+
+def explain_error(exc: Exception) -> str:
+    """Turn opaque decode/memory failures into something actionable."""
+    text = str(exc)
+    if any(marker in text for marker in _OOM_MARKERS):
+        return (
+            "The model ran out of memory while reading this rulebook, so this "
+            "book is too large for the model on this machine. Try a smaller model "
+            "(AIRBITER_MODEL=bonsai-27b), a larger machine, or a smaller rulebook. "
+            f"Details: {text.splitlines()[0]}"
+        )
+    return f"{type(exc).__name__}: {text}"
+
 
 class Service:
     def __init__(self, store: Store | None = None, engine: Engine | None = None):
@@ -176,6 +197,7 @@ class Service:
             try:
                 chat = self._get_chat(chat_id, n_ctx)
             except Exception as exc:
+                log.warning("Could not create a %s-token context for chat %s: %s", n_ctx, chat_id, exc)
                 yield {
                     "type": "error",
                     "message": (
@@ -202,7 +224,8 @@ class Service:
             except Exception as exc:
                 # Drop the unanswered user turn so the history stays well-formed.
                 self.store.delete_messages_from(chat_id, message_id)
-                yield {"type": "error", "message": f"{type(exc).__name__}: {exc}"}
+                log.exception("Generation failed for chat %s", chat_id)
+                yield {"type": "error", "message": explain_error(exc)}
                 return
             finally:
                 self._active = {}

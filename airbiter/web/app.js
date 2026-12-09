@@ -66,6 +66,24 @@ function toast(message) {
   toast._timer = setTimeout(() => { el.hidden = true; }, 4000);
 }
 
+// Surface front-end errors in the browser console *and* the Python log, so
+// nothing is only ever shown fleetingly in the UI.
+function logError(message, context) {
+  console.error(message, context || '');
+  try {
+    fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level: 'error', message, context: context || '' }),
+    });
+  } catch (_) { /* ignore */ }
+}
+
+window.addEventListener('error', (event) =>
+  logError('Uncaught: ' + event.message, event.filename + ':' + event.lineno));
+window.addEventListener('unhandledrejection', (event) =>
+  logError('Unhandled rejection: ' + ((event.reason && event.reason.message) || event.reason)));
+
 function scrollMessages() {
   const box = $('#messages');
   box.scrollTop = box.scrollHeight;
@@ -219,11 +237,13 @@ async function uploadPdf(file) {
           }
         }
       } else if (event.type === 'error') {
+        logError('Preprocessing failed: ' + event.message);
         toast('Preprocessing failed: ' + event.message);
       }
     });
     await loadGames(gameId);
   } catch (err) {
+    logError('Upload failed: ' + err.message);
     toast('Upload failed: ' + err.message);
   } finally {
     setTimeout(() => { progress.hidden = true; }, 800);
@@ -291,6 +311,20 @@ async function loadChats(gameId, selectId) {
     $('#chat-title').textContent = gameName(gameId) + '  ·  new chat';
     $('#messages').innerHTML = '<div class="empty">No messages yet. Ask a question about the rulebook.</div>';
     updateContext(null, null);
+  }
+}
+
+async function refreshChatsMeta() {
+  if (state.activeGameId == null) return;
+  try {
+    state.chats = await api('/api/games/' + state.activeGameId + '/chats');
+    renderChats();
+    const chat = state.chats.find((c) => c.id === state.activeChatId);
+    if (chat) {
+      $('#chat-title').textContent = gameName(state.activeGameId) + '  ·  ' + chat.title;
+    }
+  } catch (err) {
+    logError('Failed to refresh chat list: ' + err.message);
   }
 }
 
@@ -405,18 +439,22 @@ async function send() {
         updateContext(event.context_used, event.context_size);
         scrollMessages();
       } else if (event.type === 'error') {
+        logError('Generation error: ' + event.message);
         wrap.remove();
         appendMessage('error', event.message);
         scrollMessages();
       }
     });
   } catch (err) {
+    logError('Send failed: ' + err.message);
     wrap.remove();
     appendMessage('error', err.message);
     scrollMessages();
   } finally {
     setGenerating(false);
-    await loadChats(state.activeGameId, state.activeChatId);
+    // Refresh titles/counts without re-rendering the transcript, so an error
+    // bubble stays on screen instead of being wiped by a reload.
+    await refreshChatsMeta();
   }
 }
 
@@ -447,7 +485,10 @@ function init() {
     }
   });
   pollStatus();
-  loadGames().catch((err) => toast(err.message));
+  loadGames().catch((err) => {
+    logError('Failed to load games: ' + err.message);
+    toast(err.message);
+  });
 }
 
 document.addEventListener('DOMContentLoaded', init);

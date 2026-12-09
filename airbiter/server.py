@@ -48,6 +48,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _error(self, message: str, status: int = 400) -> None:
+        if status >= 500:
+            log.error("API %s: %s", status, message)
+        elif status >= 400:
+            log.warning("API %s: %s", status, message)
         self._send_json({"error": message}, status=status)
 
     def _begin_ndjson(self) -> None:
@@ -140,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 info = self.service.preprocess_game(game_id, name, pdf_path, progress)
             except Exception as exc:
+                log.exception("Preprocessing failed for game %s", game_id)
                 self.service.fail_game(game_id, f"{type(exc).__name__}: {exc}")
                 self._emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
                 return
@@ -159,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             generator = self.service.ask(chat_id, text)
             try:
                 for event in generator:
+                    if event.get("type") == "error":
+                        log.error("Chat %s generation failed: %s", chat_id, event.get("message"))
                     self._emit(event)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
@@ -169,6 +176,19 @@ class Handler(BaseHTTPRequestHandler):
 
         if len(parts) == 4 and parts[1] == "chats" and parts[3] == "stop":
             self.service.stop(int(parts[2]))
+            return self._send_json({"ok": True})
+
+        if path == "/api/log":
+            payload = self._read_json()
+            level = str(payload.get("level") or "info").lower()
+            message = str(payload.get("message") or "")
+            context = str(payload.get("context") or "")
+            severity = {
+                "error": logging.ERROR,
+                "warning": logging.WARNING,
+                "debug": logging.DEBUG,
+            }.get(level, logging.INFO)
+            log.log(severity, "client[%s]: %s %s", level, message, context)
             return self._send_json({"ok": True})
 
         return self._error("Not found", 404)
@@ -190,6 +210,10 @@ class Handler(BaseHTTPRequestHandler):
         target = (WEB_DIR / relative).resolve()
         root = WEB_DIR.resolve()
         if root not in target.parents or not target.is_file():
+            if relative == "favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
             return self._error("Not found", 404)
         data = target.read_bytes()
         ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"

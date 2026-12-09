@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import gc
 import logging
+import os
 import threading
 
 from .server import create_server
 from .service import Service
 
 
+def _log_level() -> int:
+    """AIRBITER_LOG_LEVEL=DEBUG, =1 (everything, incl. llama.cpp), ..."""
+    raw = os.environ.get("AIRBITER_LOG_LEVEL", "INFO").strip()
+    if raw.isdigit():
+        return int(raw)
+    return getattr(logging, raw.upper(), logging.INFO)
+
+
 def main() -> None:
     logging.basicConfig(
-        level=logging.INFO,
+        level=_log_level(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     log = logging.getLogger("airbiter")
