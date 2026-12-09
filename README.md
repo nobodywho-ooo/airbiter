@@ -5,8 +5,11 @@ rulebook; it extracts the text (OCR where needed) and the figures, injects the
 **entire** rulebook into the context of a local LLM, and then you chat about the
 rules. No RAG, no retrieval — the model always sees the whole book.
 
-Built with [NobodyWho](https://nobodywho.ooo/) for local inference and Qt
-(PySide6) for the interface.
+Built with [NobodyWho](https://nobodywho.ooo/) for local inference. The interface
+is plain HTML/CSS/JS rendered in the **system webview** (WKWebView on macOS) via
+[pywebview], backed by a small local HTTP server.
+
+[pywebview]: https://pywebview.flowrl.com/
 
 ## How it works
 
@@ -28,6 +31,9 @@ games (PDFs)  ->  chats  ->  conversation
 - **Inference** — one model is loaded once and shared. Context shifting is
   disabled so the rulebook is never silently evicted. The context window is
   sized from the rulebook; the app warns you if it cannot fit.
+- **Interface** — `airbiter/server.py` serves the UI from `airbiter/web/` and
+  exposes the games/chats API, streaming tokens and upload progress as NDJSON.
+  The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.
 
 ## Setup
 

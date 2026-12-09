@@ -1,0 +1,232 @@
+"""Application service shared by the HTTP layer.
+
+Everything stateful lives here: the loaded model, the live chat contexts, the
+one-at-a-time generation lock, and the persistence calls. The web layer only
+translates HTTP to method calls.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+from typing import Any, Iterator
+
+from . import config
+from .engine import Engine, build_history, estimate_tokens
+from .preprocess import extract_content, has_ocr
+from .prompts import SYSTEM_PROMPT
+from .storage import Store
+
+log = logging.getLogger(__name__)
+
+
+class Service:
+    def __init__(self, store: Store | None = None, engine: Engine | None = None):
+        self.store = store or Store()
+        self.engine = engine or Engine()
+        self._model_ready = False
+        self._model_error: str | None = None
+        self._model_lock = threading.Lock()
+        self._chat_lock = threading.Lock()
+        self._chat_cache: dict[int, Any] = {}
+        self._generation_lock = threading.Lock()
+        self._active: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ model
+    def load_model(self) -> None:
+        with self._model_lock:
+            if self._model_ready:
+                return
+            try:
+                self.engine.load()
+                self._model_ready = True
+                self._model_error = None
+                log.info("Model ready: %s", self.engine.label)
+            except Exception as exc:  # pragma: no cover - host/model dependent
+                self._model_error = f"{type(exc).__name__}: {exc}"
+                log.exception("Model failed to load")
+
+    def status(self) -> dict[str, Any]:
+        model = self.engine.model
+        return {
+            "ready": self._model_ready,
+            "error": self._model_error,
+            "model": self.engine.label,
+            "max_ctx": model.max_ctx if model is not None else None,
+            "ocr": has_ocr(),
+            "default_ctx_max": config.N_CTX_MAX,
+        }
+
+    @property
+    def model_ready(self) -> bool:
+        return self._model_ready
+
+    def resolve_n_ctx(self, rulebook_tokens: int) -> int:
+        return self.engine.resolve_n_ctx(rulebook_tokens)
+
+    # ------------------------------------------------------------------ games
+    def list_games(self) -> list[dict[str, Any]]:
+        return self.store.list_games()
+
+    def start_game(self, name: str, pdf_bytes: bytes) -> tuple[int, Path]:
+        """Create the game row and write the uploaded PDF to its data dir."""
+        game_id = self.store.add_game(name, "")
+        out_dir = config.game_dir(game_id)
+        pdf_path = out_dir / "source.pdf"
+        pdf_path.write_bytes(pdf_bytes)
+        self.store.update_game(game_id, pdf_path=str(pdf_path))
+        return game_id, pdf_path
+
+    def preprocess_game(
+        self,
+        game_id: int,
+        name: str,
+        pdf_path: str | Path,
+        progress=None,
+    ) -> dict[str, Any]:
+        result = extract_content(pdf_path, config.game_dir(game_id), name, progress=progress)
+        total, text_tokens, image_tokens = estimate_tokens(result.parts)
+        self.store.update_game(
+            game_id,
+            status="ready",
+            page_count=result.page_count,
+            char_count=result.char_count,
+            image_count=result.image_count,
+            ocr_pages=result.ocr_pages,
+            token_count=total,
+            content=result.parts,
+            error=None,
+        )
+        return {
+            "game_id": game_id,
+            "token_count": total,
+            "text_tokens": text_tokens,
+            "image_tokens": image_tokens,
+            "page_count": result.page_count,
+            "image_count": result.image_count,
+            "ocr_pages": result.ocr_pages,
+        }
+
+    def fail_game(self, game_id: int, message: str) -> None:
+        self.store.update_game(game_id, status="error", error=message)
+
+    def delete_game(self, game_id: int) -> None:
+        with self._chat_lock:
+            self._chat_cache.clear()
+        self.store.delete_game(game_id)
+
+    def get_game(self, game_id: int) -> dict[str, Any] | None:
+        return self.store.get_game(game_id)
+
+    # ------------------------------------------------------------------ chats
+    def list_chats(self, game_id: int) -> list[dict[str, Any]]:
+        return self.store.list_chats(game_id)
+
+    def add_chat(self, game_id: int, title: str = "New chat") -> int:
+        return self.store.add_chat(game_id, title)
+
+    def delete_chat(self, chat_id: int) -> None:
+        with self._chat_lock:
+            self._chat_cache.pop(chat_id, None)
+        self.store.delete_chat(chat_id)
+
+    def get_messages(self, chat_id: int) -> list[dict[str, Any]]:
+        return self.store.get_messages(chat_id)
+
+    def game_for_chat(self, chat_id: int) -> dict[str, Any] | None:
+        chat = self.store.get_chat(chat_id)
+        if chat is None:
+            return None
+        return self.store.get_game(chat["game_id"])
+
+    def _get_chat(self, chat_id: int, n_ctx: int):
+        with self._chat_lock:
+            chat = self._chat_cache.get(chat_id)
+            if chat is None:
+                # One live context at a time: its KV cache can be gigabytes.
+                self._chat_cache.clear()
+                chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
+                self._chat_cache[chat_id] = chat
+            return chat
+
+    # ------------------------------------------------------------- generation
+    def ask(self, chat_id: int, text: str) -> Iterator[dict[str, Any]]:
+        """Yield generation events: token / done / error.
+
+        Runs in the caller's thread. The generation lock keeps the single loaded
+        model to one generation at a time.
+        """
+        if not self._generation_lock.acquire(blocking=False):
+            yield {"type": "error", "message": "Another answer is still being generated."}
+            return
+
+        message_id: int | None = None
+        try:
+            if not self._model_ready:
+                yield {"type": "error", "message": "The model is still loading."}
+                return
+            game = self.game_for_chat(chat_id)
+            if game is None:
+                yield {"type": "error", "message": "Unknown chat."}
+                return
+
+            n_ctx = self.engine.resolve_n_ctx(game.get("token_count") or 0)
+            try:
+                chat = self._get_chat(chat_id, n_ctx)
+            except Exception as exc:
+                yield {
+                    "type": "error",
+                    "message": (
+                        f"Could not create a {n_ctx:,}-token context: {exc}. "
+                        "Try a smaller AIRBITER_N_CTX / AIRBITER_N_CTX_MAX."
+                    ),
+                }
+                return
+
+            existing = self.store.get_messages(chat_id)
+            if not any(message["role"] == "user" for message in existing):
+                self.store.rename_chat(chat_id, text[:60].replace("\n", " "))
+
+            message_id = self.store.add_message(chat_id, "user", text)
+            messages = self.store.get_messages(chat_id)
+            history = build_history(SYSTEM_PROMPT, game.get("parts"), messages)
+
+            self._active = {"chat_id": chat_id, "chat": chat}
+            chunks: list[str] = []
+            try:
+                for token in chat.complete(history):
+                    chunks.append(token)
+                    yield {"type": "token", "text": token}
+            except Exception as exc:
+                # Drop the unanswered user turn so the history stays well-formed.
+                self.store.delete_messages_from(chat_id, message_id)
+                yield {"type": "error", "message": f"{type(exc).__name__}: {exc}"}
+                return
+            finally:
+                self._active = {}
+
+            answer = "".join(chunks)
+            self.store.add_message(chat_id, "assistant", answer)
+            used = size = None
+            try:
+                stats = chat.stats()
+                used, size = stats.context_used, stats.context_size
+            except Exception:
+                pass
+            yield {
+                "type": "done",
+                "text": answer,
+                "context_used": used,
+                "context_size": size,
+            }
+        finally:
+            self._generation_lock.release()
+
+    def stop(self, chat_id: int) -> None:
+        active = self._active
+        if active.get("chat_id") == chat_id and active.get("chat") is not None:
+            try:
+                active["chat"].stop_generation()
+            except Exception:
+                pass

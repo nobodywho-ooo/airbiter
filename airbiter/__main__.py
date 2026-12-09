@@ -1,13 +1,12 @@
-"""Entry point: ``python -m airbiter`` or the ``airbiter`` console script."""
+"""Entry point: serve the app and open it in the system webview."""
 
 from __future__ import annotations
 
 import logging
-import sys
+import threading
 
-from PySide6.QtWidgets import QApplication
-
-from .ui.main_window import MainWindow
+from .server import create_server
+from .service import Service
 
 
 def main() -> None:
@@ -15,12 +14,28 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    app = QApplication(sys.argv)
-    app.setApplicationName("Airbiter")
-    app.setApplicationDisplayName("Airbiter")
-    window = MainWindow()
-    window.show()
-    sys.exit(app.exec())
+    log = logging.getLogger("airbiter")
+
+    service = Service()
+    server = create_server(service)
+    port = server.server_address[1]
+
+    threading.Thread(target=server.serve_forever, daemon=True, name="airbiter-http").start()
+    threading.Thread(target=service.load_model, daemon=True, name="airbiter-model").start()
+
+    url = f"http://127.0.0.1:{port}/"
+    log.info("Serving Airbiter at %s", url)
+
+    try:
+        import webview
+    except ImportError as exc:  # pragma: no cover
+        raise SystemExit(
+            "pywebview is required to open the system webview. Run `uv sync` first."
+        ) from exc
+
+    webview.create_window("Airbiter", url, width=1440, height=920, min_size=(960, 640))
+    webview.start()
+    server.shutdown()
 
 
 if __name__ == "__main__":

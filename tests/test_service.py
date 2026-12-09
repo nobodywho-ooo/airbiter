@@ -1,0 +1,109 @@
+import types
+
+import pytest
+
+from airbiter.service import Service
+from airbiter.storage import Store
+
+
+class _Stream:
+    def __init__(self, text):
+        self.text = text
+
+    def __iter__(self):
+        yield from self.text
+
+
+class _Chat:
+    def __init__(self):
+        self.calls = []
+
+    def complete(self, messages):
+        self.calls.append(messages)
+        return _Stream("The magic cat is blue.")
+
+    def stats(self):
+        return types.SimpleNamespace(context_used=42, context_size=1000)
+
+    def stop_generation(self):
+        pass
+
+
+class _Engine:
+    label = "FakeModel"
+
+    def __init__(self):
+        self.model = types.SimpleNamespace(max_ctx=262144)
+        self.chat = _Chat()
+
+    def resolve_n_ctx(self, tokens):
+        return 8192
+
+    def new_chat(self, system_prompt=None, n_ctx=None):
+        return self.chat
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIRBITER_DATA_DIR", str(tmp_path))
+    instance = Service(store=Store(tmp_path / "test.sqlite3"), engine=_Engine())
+    instance._model_ready = True
+    yield instance
+    instance.store.close()
+
+
+def test_ask_persists_and_streams(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(
+        game_id,
+        status="ready",
+        content=[{"type": "text", "text": "RULEBOOK: cats are blue."}],
+        token_count=10,
+    )
+    chat_id = service.add_chat(game_id)
+
+    events = list(service.ask(chat_id, "What colour is the cat?"))
+
+    assert events[-1]["type"] == "done"
+    assert all(e["type"] == "token" for e in events[:-1])
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "The magic cat is blue."
+    assert events[-1]["context_used"] == 42
+
+    messages = service.get_messages(chat_id)
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[0]["content"] == "What colour is the cat?"
+    assert "blue" in messages[1]["content"]
+
+    # The rulebook and the user turn both reached the model.
+    history = service.engine.chat.calls[-1]
+    assert history[1]["role"] == "user"
+    assert history[1]["content"][0]["text"].startswith("RULEBOOK")
+    assert history[-1]["content"] == "What colour is the cat?"
+
+
+def test_ask_renames_chat_from_first_question(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    chat_id = service.add_chat(game_id)
+
+    list(service.ask(chat_id, "Can I sacrifice my car to smash the leader?"))
+
+    assert service.store.get_chat(chat_id)["title"].startswith("Can I sacrifice")
+
+
+def test_generation_is_serialised(service):
+    service._generation_lock.acquire()
+    try:
+        events = list(service.ask(1, "hi"))
+    finally:
+        service._generation_lock.release()
+    assert events == [
+        {"type": "error", "message": "Another answer is still being generated."}
+    ]
+
+
+def test_ask_before_model_ready(service):
+    service._model_ready = False
+    assert list(service.ask(1, "hi")) == [
+        {"type": "error", "message": "The model is still loading."}
+    ]

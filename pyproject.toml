@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "nobodywho>=5.0.0",
-    "PySide6-Essentials>=6.7",
+    "pywebview>=5.0",
     "pymupdf>=1.24",
     "Pillow>=10.0",
     "platformdirs>=4.0",
