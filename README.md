@@ -44,7 +44,7 @@ Requirements:
 
 ## Model selection
 
-Model choice is a code constant in `src/airbiter/config.py`. Edit `SELECTED_MODEL`
+Model choice is a code constant in `airbiter/config.py`. Edit `SELECTED_MODEL`
 to one of the entries in `MODELS`, or set `AIRBITER_MODEL`:
 
 ```sh
