@@ -14,8 +14,18 @@ from platformdirs import user_data_dir
 APP_NAME = "Airbiter"
 APP_AUTHOR = "Airbiter"
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-MODELS_DIR = Path(os.environ.get("AIRBITER_MODELS_DIR", _REPO_ROOT.parent / "models"))
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _default_models_dir() -> Path:
+    """Prefer <repo>/models, falling back to the sibling ../models checkout."""
+    for candidate in (_REPO_ROOT / "models", _REPO_ROOT.parent / "models"):
+        if candidate.is_dir():
+            return candidate
+    return _REPO_ROOT.parent / "models"
+
+
+MODELS_DIR = Path(os.environ.get("AIRBITER_MODELS_DIR", _default_models_dir()))
 
 # ---------------------------------------------------------------------------
 # Model selection
