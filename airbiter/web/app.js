@@ -93,6 +93,12 @@ function setGenerating(on) {
   state.generating = on;
   syncSendButton();
   $('#stop').disabled = !on;
+  $('#gen-indicator').hidden = !on;
+}
+
+function pendingHtml(label) {
+  return '<span class="pending-label">' + escapeHtml(label) + '</span>'
+    + '<span class="dots"><span></span><span></span><span></span></span>';
 }
 
 async function api(path, options) {
@@ -411,9 +417,15 @@ async function send() {
 
   input.value = '';
   appendMessage('user', text);
+  const isFirstQuestion =
+    document.querySelectorAll('#messages .msg').length === 1;
   const wrap = appendMessage('assistant', '');
   const body = wrap.querySelector('.body');
+  // Shown until the first token arrives; prefilling a whole rulebook can take
+  // a long time, so an empty bubble is not good enough.
+  body.innerHTML = pendingHtml(isFirstQuestion ? 'Reading the rulebook…' : 'Thinking…');
   let answer = '';
+  let gotToken = false;
   setGenerating(true);
   scrollMessages();
 
@@ -430,6 +442,10 @@ async function send() {
     }
     await readNdjson(res, (event) => {
       if (event.type === 'token') {
+        if (!gotToken) {
+          gotToken = true;
+          body.innerHTML = '';
+        }
         answer += event.text;
         body.textContent = answer;
         scrollMessages();
