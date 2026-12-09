@@ -78,11 +78,14 @@ def _parse_n_ctx_env() -> int | str | None:
 
 N_CTX_OVERRIDE: int | str | None = _parse_n_ctx_env()
 N_CTX_MIN: int = 8192
-# Ceiling on the automatically chosen window. 131072 was the largest window
-# that loaded on a 24 GB machine with the 27B model (~10 GB model); raise it
-# with AIRBITER_N_CTX_MAX, or use AIRBITER_N_CTX=max for the model maximum.
-DEFAULT_N_CTX_MAX: int = 131072
-N_CTX_MAX: int = int(os.environ.get("AIRBITER_N_CTX_MAX", DEFAULT_N_CTX_MAX))
+# Optional ceiling on the automatically chosen window (unset by default, so
+# auto-sizing can reach the model's maximum). Set AIRBITER_N_CTX_MAX to cap it.
+DEFAULT_N_CTX_MAX: int | None = None
+N_CTX_MAX: int | None = (
+    int(os.environ["AIRBITER_N_CTX_MAX"])
+    if "AIRBITER_N_CTX_MAX" in os.environ
+    else DEFAULT_N_CTX_MAX
+)
 # Room left for the conversation itself and for the model's reply (including
 # reasoning).
 CONVERSATION_BUDGET: int = 8192

@@ -53,14 +53,8 @@ def _engine(max_ctx=262144):
 
 def test_resolve_n_ctx_auto(monkeypatch):
     monkeypatch.setattr(config, "N_CTX_OVERRIDE", None)
-    monkeypatch.setattr(config, "N_CTX_MAX", 262144)
+    monkeypatch.setattr(config, "N_CTX_MAX", None)
     assert _engine().resolve_n_ctx(156248) == 172032
-
-
-def test_resolve_n_ctx_auto_default_cap(monkeypatch):
-    monkeypatch.setattr(config, "N_CTX_OVERRIDE", None)
-    monkeypatch.setattr(config, "N_CTX_MAX", 131072)
-    assert _engine().resolve_n_ctx(156248) == 131072
 
 
 def test_resolve_n_ctx_auto_capped(monkeypatch):

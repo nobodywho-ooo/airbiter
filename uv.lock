@@ -28,7 +28,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "nobodywho", specifier = ">=5.0.0" },
+    { name = "nobodywho", editable = "../nobodywho/nobodywho/python" },
     { name = "ocrmac", marker = "sys_platform == 'darwin'", specifier = ">=1.0.0" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "platformdirs", specifier = ">=4.0" },
@@ -154,15 +154,25 @@ wheels = [
 [[package]]
 name = "nobodywho"
 version = "5.0.0"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "../nobodywho/nobodywho/python" }
 dependencies = [
     { name = "sounddevice" },
 ]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/f1/5b5dd38cfc94e7039f9b0bcbc5faddd990c0bf17a900bb7c0870949c50c0/nobodywho-5.0.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:ad675a05050ca575a2fd91fc0bab64cde19ba80df53707e9ba2ce658f0f8c861", size = 34103169, upload-time = "2026-10-29T10:33:50.458Z" },
-    { url = "https://files.pythonhosted.org/packages/26/db/dfa2248d47c3f5507d5a1fbed1737ce42e6b1b47b0f007f9cfa22c8150d1/nobodywho-5.0.0-cp39-abi3-manylinux_2_34_aarch64.whl", hash = "sha256:50f516c2a204aa98f5210a0b1f4990b1b0bdff0d937c8187684358be23983142", size = 46178136, upload-time = "2026-10-29T10:33:54.167Z" },
-    { url = "https://files.pythonhosted.org/packages/41/44/7f0744866b99d40a7b598967bf9e14feb6eedfbab7f0a40a60033462030c/nobodywho-5.0.0-cp39-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:f4b3db2d0b01d7cb5c1ca6efcf5a6db2765203a6a752c4f3d2ed86d27e209096", size = 48018461, upload-time = "2026-10-29T10:33:58.859Z" },
-    { url = "https://files.pythonhosted.org/packages/96/9a/3a0d85f96213080c9a9dbc0279fd47fc1e452b991777fa6185510e6aec2d/nobodywho-5.0.0-cp39-abi3-win_amd64.whl", hash = "sha256:d60150a196b21ca4396579618ae45d31593498be8cef2e409fd5061184ac7a34", size = 44314890, upload-time = "2026-10-29T10:34:02.421Z" },
+
+[package.metadata]
+requires-dist = [{ name = "sounddevice", specifier = ">=0.5.5" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "maturin", specifier = ">=1.9.4,<2.0" },
+    { name = "numpy", specifier = ">=2.2.6" },
+    { name = "pytest", specifier = ">=8.4.2" },
+    { name = "pytest-asyncio", specifier = ">=1.3.0" },
+    { name = "pytest-markdown-docs", specifier = ">=0.9.0" },
+    { name = "pytest-stub", specifier = ">=1.1.0" },
+    { name = "ruff", specifier = ">=0.15.16" },
+    { name = "sounddevice", specifier = ">=0.5.5" },
+    { name = "ty", specifier = ">=0.0.47" },
 ]
 
 [[package]]

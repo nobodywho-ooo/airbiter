@@ -26,6 +26,9 @@ packages = ["airbiter"]
 [tool.uv]
 package = true
 
+[tool.uv.sources]
+nobodywho = { path = "../nobodywho/nobodywho/python", editable = true }
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

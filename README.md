@@ -41,6 +41,10 @@ Requirements:
 - macOS with Apple Vision (for OCR) — Linux/Windows work but need `pytesseract`.
 - Model files. By default the app looks for `../models` relative to the repo,
   i.e. `../models/qwen3.8-27b/...`. Override with `AIRBITER_MODELS_DIR`.
+- NobodyWho is built from the local `../nobodywho/nobodywho/python` checkout
+  (see `[tool.uv.sources]`), so a Rust toolchain is required. After changing
+  the Rust source, rebuild with:
+  `uv sync --reinstall-package nobodywho --no-cache`.
 
 ## Model selection
 
@@ -72,7 +76,7 @@ Overrides (environment variables):
 | -------- | ------- |
 | `AIRBITER_N_CTX=<int>` | fixed window for every chat |
 | `AIRBITER_N_CTX=max` | always use the model's full trained context |
-| `AIRBITER_N_CTX_MAX=<int>` | ceiling on the automatic size (default `131072`) |
+| `AIRBITER_N_CTX_MAX=<int>` | optional ceiling on the automatic size |
 | `AIRBITER_N_CTX=auto` | default auto-sizing |
 
 Memory: these qwen35 models are hybrid-attention (only 16 of 64 layers keep a

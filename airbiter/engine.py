@@ -101,7 +101,7 @@ class Engine:
         if override == "max":
             return max_ctx
 
-        cap = min(max_ctx, config.N_CTX_MAX)
+        cap = max_ctx if config.N_CTX_MAX is None else min(max_ctx, config.N_CTX_MAX)
         needed = rulebook_tokens + config.CONVERSATION_BUDGET + config.RESERVED_FOR_REPLY
         n_ctx = _round_up(max(needed, config.N_CTX_MIN), 4096)
         return min(n_ctx, cap)
