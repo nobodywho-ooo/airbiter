@@ -26,8 +26,8 @@ games (PDFs)  ->  chats  ->  conversation
   short acknowledgement. Everything is passed to `Chat.complete()` each turn; the
   underlying KV cache stays warm because the prefix is unchanged.
 - **Inference** — one model is loaded once and shared. Context shifting is
-  disabled so the rulebook is never silently evicted. The full rulebook has to
-  fit in `N_CTX`; the app warns you if it doesn't.
+  disabled so the rulebook is never silently evicted. The context window is
+  sized from the rulebook; the app warns you if it cannot fit.
 
 ## Setup
 
@@ -55,22 +55,39 @@ Each entry needs a chat GGUF and a matching `mmproj` vision projector.
 
 ## Context budget
 
-The whole rulebook must fit into `N_CTX` (default `131072`). The qwen35 models
-are hybrid-attention: only 16 of 64 layers keep a growing KV cache, which works
-out to roughly 64 KiB per token at f16:
+Each chat's context window is sized automatically from its rulebook:
 
-| `N_CTX` | KV cache (f16) |
-| ------- | -------------- |
-| 32k     | ~2 GiB         |
-| 64k     | ~4 GiB         |
-| 128k    | ~8 GiB         |
-| 160k    | ~10 GiB        |
+```
+rulebook tokens + 8k conversation + 4k reply, rounded up to 4k,
+clamped to [8k, min(model.max_ctx, AIRBITER_N_CTX_MAX)]
+```
+
+A 30k-token book therefore gets a ~44k window, and a 156k-token book gets
+~172k, instead of always allocating the model maximum. If the book still cannot
+fit, you are warned when it is added.
+
+Overrides (environment variables):
+
+| Variable | Meaning |
+| -------- | ------- |
+| `AIRBITER_N_CTX=<int>` | fixed window for every chat |
+| `AIRBITER_N_CTX=max` | always use the model's full trained context |
+| `AIRBITER_N_CTX_MAX=<int>` | ceiling on the automatic size (default `131072`) |
+| `AIRBITER_N_CTX=auto` | default auto-sizing |
+
+Memory: these qwen35 models are hybrid-attention (only 16 of 64 layers keep a
+KV cache, ~64 KiB/token at f16):
+
+| window | KV cache (f16) |
+| ------ | -------------- |
+| 32k    | ~2 GiB         |
+| 64k    | ~4 GiB         |
+| 128k   | ~8 GiB         |
+| 160k   | ~10 GiB        |
 
 Image cost for the `qwen3vl` projector is roughly
-`ceil(width / 32) * ceil(height / 32)` tokens.
-
-Set `AIRBITER_N_CTX` (and `AIRBITER_REASONING=0` to turn the reasoning channel
-off) as needed.
+`ceil(width / 32) * ceil(height / 32)` tokens. Set `AIRBITER_REASONING=0` to
+turn the reasoning channel off.
 
 ## Data
 

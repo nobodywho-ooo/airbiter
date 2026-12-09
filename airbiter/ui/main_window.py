@@ -254,17 +254,22 @@ class MainWindow(QMainWindow):
         )
         self._refresh_games(select_id=game_id)
         self._update_status()
-        budget = config.context_budget()
-        if total > budget:
-            QMessageBox.warning(
-                self,
-                "Rulebook may not fit",
-                f"“{self.store.get_game(game_id)['name']}” is roughly {total:,} tokens "
-                f"({text_tokens:,} text + {image_tokens:,} image), but only about "
-                f"{budget:,} tokens fit in the {config.N_CTX:,}-token context.\n\n"
-                "Large parts may be truncated or generation may fail. Consider a "
-                "smaller rulebook, a larger N_CTX, or removing images.",
-            )
+        if self.engine.model is not None:
+            n_ctx = self.engine.resolve_n_ctx(total)
+            budget = max(0, n_ctx - config.RESERVED_FOR_REPLY)
+            if total > budget:
+                name = self.store.get_game(game_id)["name"]
+                QMessageBox.warning(
+                    self,
+                    "Rulebook may not fit",
+                    f"“{name}” is roughly {total:,} tokens "
+                    f"({text_tokens:,} text + {image_tokens:,} image), but the "
+                    f"resolved context is only {n_ctx:,} tokens (about {budget:,} "
+                    "for the book).\n\n"
+                    f"Large parts may be truncated or generation may fail. The "
+                    f"model's maximum context is {self.engine.model.max_ctx:,} tokens; "
+                    "consider removing images or using a model with more context.",
+                )
 
     def _on_preprocess_failed(self, game_id: int, message: str) -> None:
         self.store.update_game(game_id, status="error", error=message)
@@ -354,12 +359,12 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._update_status()
 
-    def _get_chat(self, chat_id: int):
+    def _get_chat(self, chat_id: int, n_ctx: int):
         chat = self._chat_cache.get(chat_id)
         if chat is None:
             # One live context at a time: its KV cache can be gigabytes.
             self._chat_cache.clear()
-            chat = self.engine.new_chat(SYSTEM_PROMPT)
+            chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
             self._chat_cache[chat_id] = chat
         return chat
 
@@ -381,15 +386,16 @@ class MainWindow(QMainWindow):
                 return
 
         game = self.store.get_game(self._active_game_id)
+        n_ctx = self.engine.resolve_n_ctx(game.get("token_count") or 0)
         try:
-            chat = self._get_chat(self._active_chat_id)
+            chat = self._get_chat(self._active_chat_id, n_ctx)
         except Exception as exc:
             QMessageBox.critical(
                 self,
                 "Could not create context",
                 f"{type(exc).__name__}: {exc}\n\n"
-                f"This usually means the {config.N_CTX:,}-token context does not fit "
-                "in memory. Try a smaller AIRBITER_N_CTX.",
+                f"This usually means the {n_ctx:,}-token context does not fit in "
+                "memory. Try a smaller AIRBITER_N_CTX.",
             )
             return
 

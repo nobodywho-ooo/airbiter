@@ -52,14 +52,42 @@ SELECTED_MODEL: str = os.environ.get("AIRBITER_MODEL", "qwen3.8-27b")
 # ---------------------------------------------------------------------------
 # Context / inference
 # ---------------------------------------------------------------------------
-# The whole rulebook has to fit here. The qwen35 architecture only keeps a KV
-# cache on every `full_attention_interval`-th layer (16 of 64 layers with 4 KV
-# heads at 256 head dim), i.e. roughly 64 KiB per token at f16:
-#   32k -> ~2 GiB, 64k -> ~4 GiB, 128k -> ~8 GiB, 160k -> ~10 GiB
-N_CTX: int = int(os.environ.get("AIRBITER_N_CTX", 131072))
-N_THREADS: int | None = None
-# Headroom kept free for the model's reply (including reasoning).
+# The whole rulebook has to fit in the context window. The qwen35 architecture
+# only keeps a KV cache on every `full_attention_interval`-th layer (16 of 64
+# layers with 4 KV heads at 256 head dim), i.e. roughly 64 KiB per token at
+# f16:  32k -> ~2 GiB, 64k -> ~4 GiB, 128k -> ~8 GiB, 160k -> ~10 GiB
+#
+# By default each chat is sized automatically from its rulebook:
+#   rulebook tokens + CONVERSATION_BUDGET + RESERVED_FOR_REPLY, rounded up,
+#   clamped to [N_CTX_MIN, min(model.max_ctx, N_CTX_MAX)].
+# Set AIRBITER_N_CTX to an integer for a fixed window, or to `max` to always
+# use the model's full trained context (can be very memory hungry).
+def _parse_n_ctx_env() -> int | str | None:
+    raw = os.environ.get("AIRBITER_N_CTX")
+    if raw is None or raw.strip().lower() in ("", "auto"):
+        return None
+    if raw.strip().lower() == "max":
+        return "max"
+    try:
+        return int(raw)
+    except ValueError:
+        raise SystemExit(
+            f"AIRBITER_N_CTX must be an integer, 'auto' or 'max' (got {raw!r})"
+        ) from None
+
+
+N_CTX_OVERRIDE: int | str | None = _parse_n_ctx_env()
+N_CTX_MIN: int = 8192
+# Ceiling on the automatically chosen window. 131072 was the largest window
+# that loaded on a 24 GB machine with the 27B model (~10 GB model); raise it
+# with AIRBITER_N_CTX_MAX, or use AIRBITER_N_CTX=max for the model maximum.
+DEFAULT_N_CTX_MAX: int = 131072
+N_CTX_MAX: int = int(os.environ.get("AIRBITER_N_CTX_MAX", DEFAULT_N_CTX_MAX))
+# Room left for the conversation itself and for the model's reply (including
+# reasoning).
+CONVERSATION_BUDGET: int = 8192
 RESERVED_FOR_REPLY: int = 4096
+N_THREADS: int | None = None
 
 # Enable the model's explicit reasoning channel where supported.
 ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
@@ -108,8 +136,3 @@ def selected_model_spec() -> dict[str, str]:
         "model": str(MODELS_DIR / spec["model"]),
         "mmproj": str(MODELS_DIR / spec["mmproj"]),
     }
-
-
-def context_budget() -> int:
-    """Tokens available for prompt content, keeping reply headroom free."""
-    return max(0, N_CTX - RESERVED_FOR_REPLY)

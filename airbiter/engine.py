@@ -18,6 +18,10 @@ from .prompts import NO_RULEBOOK, RULEBOOK_ACK, SYSTEM_PROMPT
 log = logging.getLogger(__name__)
 
 
+def _round_up(value: int, multiple: int) -> int:
+    return ((value + multiple - 1) // multiple) * multiple
+
+
 def estimate_tokens(parts: list[dict[str, Any]]) -> tuple[int, int, int]:
     """Rough token estimate: (total, text, image).
 
@@ -82,13 +86,35 @@ class Engine:
         )
         return self
 
+    def resolve_n_ctx(self, rulebook_tokens: int = 0) -> int:
+        """Choose a context window for a chat with this rulebook.
+
+        Follows ``AIRBITER_N_CTX`` when set (an integer, or ``max`` for the
+        model's full trained context); otherwise sizes from the rulebook and
+        clamps to ``[N_CTX_MIN, min(model.max_ctx, N_CTX_MAX)]``.
+        """
+        override = config.N_CTX_OVERRIDE
+        if isinstance(override, int):
+            return max(config.N_CTX_MIN, override)
+
+        max_ctx = self.model.max_ctx
+        if override == "max":
+            return max_ctx
+
+        cap = min(max_ctx, config.N_CTX_MAX)
+        needed = rulebook_tokens + config.CONVERSATION_BUDGET + config.RESERVED_FOR_REPLY
+        n_ctx = _round_up(max(needed, config.N_CTX_MIN), 4096)
+        return min(n_ctx, cap)
+
     def new_chat(self, system_prompt: str = SYSTEM_PROMPT, n_ctx: int | None = None):
         from nobodywho import Chat, ContextShiftOptions
 
+        if n_ctx is None:
+            n_ctx = self.resolve_n_ctx(0)
         variables = {"enable_thinking": True} if config.ENABLE_REASONING else {}
         return Chat(
             self.model,
-            n_ctx=n_ctx or config.N_CTX,
+            n_ctx=n_ctx,
             system_prompt=system_prompt,
             template_variables=variables,
             # Never silently evict the rulebook to make room.
