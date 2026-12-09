@@ -12,8 +12,8 @@ from .service import Service
 
 
 def _log_level() -> int:
-    """AIRBITER_LOG_LEVEL=DEBUG, =1 (everything, incl. llama.cpp), ..."""
-    raw = os.environ.get("AIRBITER_LOG_LEVEL", "INFO").strip()
+    """AIRBITER_LOG_LEVEL=DEBUG (default), =1 (everything, incl. llama.cpp), ..."""
+    raw = os.environ.get("AIRBITER_LOG_LEVEL", "DEBUG").strip()
     if raw.isdigit():
         return int(raw)
     return getattr(logging, raw.upper(), logging.INFO)

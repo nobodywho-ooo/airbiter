@@ -112,12 +112,13 @@ smaller book is the workaround.
 ## Logging
 
 Errors (including client-side ones, which are forwarded to the server) are
-written to the terminal and to the UI. Raise the level to see llama.cpp's own
+written to the terminal and to the UI. Logging defaults to `DEBUG`; named
+levels and raw numbers are accepted, and `1` also shows llama.cpp's own
 diagnostics:
 
 ```sh
-AIRBITER_LOG_LEVEL=1 uv run airbiter     # everything, incl. llama.cpp
-AIRBITER_LOG_LEVEL=DEBUG uv run airbiter # named levels work too
+AIRBITER_LOG_LEVEL=1 uv run airbiter      # everything, incl. llama.cpp
+AIRBITER_LOG_LEVEL=INFO uv run airbiter   # quieter
 ```
 
 ## Data
