@@ -38,6 +38,8 @@ games (PDFs)  ->  chats  ->  conversation
 - **Interface** — `airbiter/server.py` serves the UI from `airbiter/web/` and
   exposes the games/chats API, streaming tokens and upload progress as NDJSON.
   The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.
+  Replies are rendered as Markdown while they stream, and the model's reasoning
+  is folded into a collapsible block (see [Answers and reasoning](#answers-and-reasoning)).
 
 ## Setup
 
@@ -101,13 +103,36 @@ KV cache, ~64 KiB/token at f16):
 
 Image cost for the `qwen3vl` projector is roughly
 `ceil(width / 32) * ceil(height / 32)` tokens. Set `AIRBITER_REASONING=0` to
-turn the reasoning channel off.
+turn the reasoning channel off (see [Answers and reasoning](#answers-and-reasoning)).
 
 Because the whole book is prefilled at once, a very large rulebook can still run
 out of GPU memory while being read even though the context size itself was
 accepted (Root RPG is ~167k tokens). When that happens the app reports it and
 the failure is visible instead of flashing by; using a smaller model or a
 smaller book is the workaround.
+
+## Answers and reasoning
+
+Assistant replies are rendered as Markdown as the tokens arrive, so headings,
+lists, code blocks, quotes and links appear progressively rather than only once
+the answer is complete. Rendering is throttled (~80 ms) so a fast token stream
+does not thrash the DOM; the final message is rendered once more on completion.
+
+Reasoning models wrap their chain of thought in a pair of reasoning delimiters.
+Airbiter splits that channel from the final answer and shows it in a collapsible
+**Reasoning** block — open while the model is still thinking, and collapsed once
+the answer begins (you can reopen it whenever you like). The model's reasoning
+text is rendered as Markdown too.
+
+A subtlety: many chat templates (Qwen included) bake the *opening* delimiter
+into the prompt, so the token stream only ever contains the **closing** one.
+`splitReasoning()` therefore handles three shapes — an explicit opening
+delimiter, a bare closing delimiter, and (mid-stream, before any
+delimiter has arrived) an implicit reasoning channel when
+`AIRBITER_REASONING=1`. Whether reasoning is on is reported by `/api/status`
+so the front end knows how to treat untagged text while streaming. On
+completion the strict split is used, so a plain answer is never hidden inside
+the reasoning block.
 
 ## Logging
 
@@ -126,3 +151,14 @@ AIRBITER_LOG_LEVEL=INFO uv run airbiter   # quieter
 Games, chats and messages live in a SQLite database under the platform data
 directory (`~/Library/Application Support/Airbiter` on macOS), together with the
 extracted images. Override with `AIRBITER_DATA_DIR`.
+
+## Development
+
+```sh
+uv run pytest -q                 # test suite
+node --check airbiter/web/app.js # syntax-check the front end
+```
+
+The front end is plain JS (no build step), so `airbiter/web/app.js` is served as
+written. If you touch the Rust side of NobodyWho, rebuild the extension as
+described in [Setup](#setup).
