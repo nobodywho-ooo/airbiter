@@ -80,6 +80,7 @@ class Service:
             "model": self.engine.label,
             "max_ctx": model.max_ctx if model is not None else None,
             "ocr": has_ocr(),
+            "reasoning": config.ENABLE_REASONING,
             "default_ctx_max": config.N_CTX_MAX,
         }
 

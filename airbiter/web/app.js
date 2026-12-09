@@ -18,32 +18,159 @@ function escapeHtml(value) {
   }[c]));
 }
 
+// Delimiters the model wraps its reasoning in. Built from pieces because the
+// raw token confuses some tooling.
+const THINK = 'thi' + 'nk';
+const REASONING_OPEN = ['<' + THINK, '<|' + THINK + '|>', '<|' + THINK + '>'];
+const REASONING_CLOSE = ['</' + THINK, '<|/' + THINK + '|>', '<|/' + THINK + '>'];
+
+function findEarliest(text, tokens) {
+  let best = null;
+  for (const token of tokens) {
+    const index = text.indexOf(token);
+    if (index >= 0 && (best === null || index < best.index)) {
+      best = { index, token };
+    }
+  }
+  return best;
+}
+
+function stripTagEdge(value) {
+  return value.replace(/^>/, '').trim();
+}
+
+// Split model output into { reasoning, answer }.
+//
+// Many chat templates (Qwen included) bake the *opening* reasoning delimiter
+// into the prompt, so the model only ever streams the closing one. We therefore
+// accept an opening delimiter, a bare closing one, or (while reasoning is
+// expected and nothing has arrived yet) treat the whole stream as reasoning.
+function splitReasoning(raw, reasoningExpected) {
+  const text = String(raw);
+  const open = findEarliest(text, REASONING_OPEN);
+  if (open) {
+    const rest = text.slice(open.index + open.token.length);
+    const close = findEarliest(rest, REASONING_CLOSE);
+    if (!close) return { reasoning: stripTagEdge(rest), answer: '' };
+    return {
+      reasoning: stripTagEdge(rest.slice(0, close.index)),
+      answer: stripTagEdge(rest.slice(close.index + close.token.length)),
+    };
+  }
+  const close = findEarliest(text, REASONING_CLOSE);
+  if (close) {
+    return {
+      reasoning: stripTagEdge(text.slice(0, close.index)),
+      answer: stripTagEdge(text.slice(close.index + close.token.length)),
+    };
+  }
+  if (reasoningExpected) return { reasoning: text.trim(), answer: '' };
+  return { reasoning: '', answer: text };
+}
+
+function inlineMarkdown(text) {
+  let s = escapeHtml(text);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s;
+}
+
+function isBlockStart(line) {
+  return /^\s*$/.test(line)
+    || /^```/.test(line)
+    || /^#{1,6}\s/.test(line)
+    || /^\s*[-*+]\s+/.test(line)
+    || /^\s*\d+[.)]\s+/.test(line)
+    || /^\s*>/.test(line)
+    || /^\s*(---|\*\*\*|___)\s*$/.test(line);
+}
+
 function renderMarkdown(text) {
-  const codeBlocks = [];
-  let s = String(text).replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, code) => {
-    codeBlocks.push('<pre><code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>');
-    return '\u0000' + (codeBlocks.length - 1) + '\u0000';
-  });
-  s = escapeHtml(s);
-  s = s
-    .replace(/^#{6}\s+(.*)$/gm, '<h6>$1</h6>')
-    .replace(/^#{5}\s+(.*)$/gm, '<h5>$1</h5>')
-    .replace(/^#{4}\s+(.*)$/gm, '<h4>$1</h4>')
-    .replace(/^#{3}\s+(.*)$/gm, '<h3>$1</h3>')
-    .replace(/^#{2}\s+(.*)$/gm, '<h2>$1</h2>')
-    .replace(/^#{1}\s+(.*)$/gm, '<h1>$1</h1>');
-  s = s.replace(/(?:^[ \t]*[-*]\s+.*(?:\n|$))+/gm, (block) => {
-    const items = block.trim().split('\n')
-      .map((line) => '<li>' + line.replace(/^[ \t]*[-*]\s+/, '') + '</li>')
-      .join('');
-    return '<ul>' + items + '</ul>';
-  });
-  s = s
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>');
-  s = s.replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
-  s = '<p>' + s + '</p>';
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codeBlocks[Number(i)]);
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let listType = null;
+  const closeList = () => {
+    if (listType) { out.push('</' + listType + '>'); listType = null; }
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (/^```/.test(line)) {
+      closeList();
+      const code = [];
+      i += 1;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) { code.push(lines[i]); i += 1; }
+      i += 1;
+      out.push('<pre><code>' + escapeHtml(code.join('\n')) + '</code></pre>');
+      continue;
+    }
+
+    if (!line.trim()) { closeList(); i += 1; continue; }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) { closeList(); out.push('<hr>'); i += 1; continue; }
+
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      closeList();
+      const level = heading[1].length;
+      out.push('<h' + level + '>' + inlineMarkdown(heading[2]) + '</h' + level + '>');
+      i += 1;
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(line)) {
+      closeList();
+      const quote = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quote.push(lines[i].replace(/^\s*>\s?/, ''));
+        i += 1;
+      }
+      out.push('<blockquote>' + renderMarkdown(quote.join('\n')) + '</blockquote>');
+      continue;
+    }
+
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    if (bullet) {
+      if (listType !== 'ul') { closeList(); out.push('<ul>'); listType = 'ul'; }
+      out.push('<li>' + inlineMarkdown(bullet[1]) + '</li>');
+      i += 1;
+      continue;
+    }
+
+    const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ordered) {
+      if (listType !== 'ol') { closeList(); out.push('<ol>'); listType = 'ol'; }
+      out.push('<li>' + inlineMarkdown(ordered[1]) + '</li>');
+      i += 1;
+      continue;
+    }
+
+    closeList();
+    const paragraph = [line];
+    i += 1;
+    while (i < lines.length && !isBlockStart(lines[i])) { paragraph.push(lines[i]); i += 1; }
+    out.push('<p>' + inlineMarkdown(paragraph.join(' ')) + '</p>');
+  }
+  closeList();
+  return out.join('\n');
+}
+
+// Reasoning goes into a collapsible block; the rest is the answer. While the
+// answer is still empty the block stays open so thinking streams visibly; once
+// the answer begins it collapses out of the way.
+function renderAssistant(raw, reasoningExpected) {
+  const { reasoning, answer } = splitReasoning(raw, reasoningExpected);
+  let html = '';
+  if (reasoning) {
+    const open = answer ? '' : ' open';
+    html += '<details class="reasoning"' + open + '><summary>Reasoning</summary>'
+      + '<div class="reasoning-body">' + renderMarkdown(reasoning) + '</div></details>';
+  }
+  if (answer) html += renderMarkdown(answer);
+  return html;
 }
 
 function contentToText(content) {
@@ -151,6 +278,13 @@ function renderStatus() {
   el.textContent = bits.join(' · ');
   el.className = 'status ready';
   $('#send').disabled = state.generating;
+}
+
+// Some chat templates bake the opening reasoning delimiter into the prompt, so
+// only the closing one is streamed. When reasoning is on, streamed text with no
+// delimiter yet is still the reasoning channel.
+function reasoningEnabled() {
+  return Boolean(state.status && state.status.reasoning);
 }
 
 function syncSendButton() {
@@ -372,13 +506,13 @@ function renderMessages(messages) {
     if (message.role === 'user') {
       appendMessage('user', contentToText(message.content));
     } else if (message.role === 'assistant') {
-      appendMessage('assistant', message.content, true);
+      appendMessage('assistant', message.content, renderAssistant);
     }
   }
   scrollMessages();
 }
 
-function appendMessage(role, text, asMarkdown) {
+function appendMessage(role, text, render) {
   const box = $('#messages');
   const empty = box.querySelector('.empty');
   if (empty) empty.remove();
@@ -389,8 +523,12 @@ function appendMessage(role, text, asMarkdown) {
   roleEl.textContent = role === 'assistant' ? 'Airbiter' : role === 'user' ? 'You' : 'Error';
   const body = document.createElement('div');
   body.className = 'body';
-  if (asMarkdown) body.innerHTML = renderMarkdown(text);
-  else body.textContent = text;
+  if (typeof render === 'function') {
+    body.classList.add('rendered');
+    body.innerHTML = render(text);
+  } else {
+    body.textContent = text;
+  }
   wrap.append(roleEl, body);
   box.appendChild(wrap);
   return wrap;
@@ -421,11 +559,13 @@ async function send() {
     document.querySelectorAll('#messages .msg').length === 1;
   const wrap = appendMessage('assistant', '');
   const body = wrap.querySelector('.body');
+  body.classList.add('rendered');
   // Shown until the first token arrives; prefilling a whole rulebook can take
   // a long time, so an empty bubble is not good enough.
   body.innerHTML = pendingHtml(isFirstQuestion ? 'Reading the rulebook…' : 'Thinking…');
   let answer = '';
   let gotToken = false;
+  let lastRender = 0;
   setGenerating(true);
   scrollMessages();
 
@@ -447,11 +587,17 @@ async function send() {
           body.innerHTML = '';
         }
         answer += event.text;
-        body.textContent = answer;
-        scrollMessages();
+        const now = performance.now();
+        if (now - lastRender > 80) {
+          lastRender = now;
+          body.innerHTML = renderAssistant(answer, reasoningEnabled());
+          scrollMessages();
+        }
       } else if (event.type === 'done') {
         answer = event.text;
-        body.innerHTML = renderMarkdown(answer);
+        // Complete text: only treat it as reasoning if a delimiter really is
+        // present, so a plain answer never ends up hidden in the block.
+        body.innerHTML = renderAssistant(answer, false);
         updateContext(event.context_used, event.context_size);
         scrollMessages();
       } else if (event.type === 'error') {
