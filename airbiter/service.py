@@ -7,6 +7,7 @@ translates HTTP to method calls.
 
 from __future__ import annotations
 
+import gc
 import logging
 import threading
 from pathlib import Path
@@ -230,3 +231,24 @@ class Service:
                 active["chat"].stop_generation()
             except Exception:
                 pass
+
+    def close(self) -> None:
+        """Release the model and chats before the interpreter exits.
+
+        llama.cpp's Metal teardown asserts if the model is still alive when the
+        process runs its static destructors, so drop it deterministically here.
+        """
+        active = self._active
+        if active.get("chat") is not None:
+            try:
+                active["chat"].stop_generation()
+            except Exception:
+                pass
+        with self._chat_lock:
+            self._chat_cache.clear()
+        self.engine.model = None
+        try:
+            self.store.close()
+        except Exception:
+            pass
+        gc.collect()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import threading
 
@@ -34,8 +35,12 @@ def main() -> None:
         ) from exc
 
     webview.create_window("Airbiter", url, width=1440, height=920, min_size=(960, 640))
-    webview.start()
-    server.shutdown()
+    try:
+        webview.start()
+    finally:
+        server.shutdown()
+        service.close()
+        gc.collect()
 
 
 if __name__ == "__main__":

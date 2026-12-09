@@ -49,7 +49,7 @@ def service(tmp_path, monkeypatch):
     instance = Service(store=Store(tmp_path / "test.sqlite3"), engine=_Engine())
     instance._model_ready = True
     yield instance
-    instance.store.close()
+    instance.close()
 
 
 def test_ask_persists_and_streams(service):
