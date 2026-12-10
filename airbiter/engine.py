@@ -1,4 +1,4 @@
-"""Local inference: one shared ``Model``, one ``Chat`` per open conversation.
+"""Local inference: one shared ``Model`` and one live ``Chat`` at a time.
 
 The whole rulebook is injected as the first user message. Inference goes through
 ``Chat.complete()`` with the full message list, which keeps the underlying KV
@@ -65,7 +65,10 @@ def build_history(
 
 
 class Engine:
-    """Owns the single loaded model and hands out chat contexts."""
+    """Owns the single loaded model and creates chat contexts on demand.
+
+    The service keeps only one of those chats alive at a time.
+    """
 
     def __init__(self) -> None:
         self.spec = config.selected_model_spec()

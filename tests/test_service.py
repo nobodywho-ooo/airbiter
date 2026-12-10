@@ -111,6 +111,35 @@ def test_distinct_games_get_distinct_contexts(service):
     assert service.engine.chats_created == 2
 
 
+def test_only_one_chat_is_live_at_a_time(service):
+    game_a = service.store.add_game("A", "a.pdf")
+    game_b = service.store.add_game("B", "b.pdf")
+    service.store.update_game(game_a, status="ready", content=[], token_count=0)
+    service.store.update_game(game_b, status="ready", content=[], token_count=0)
+    chat_a = service.add_chat(game_a)
+    chat_b = service.add_chat(game_b)
+
+    list(service.ask(chat_a, "q"))
+    list(service.ask(chat_b, "q"))
+    # Switching back to A must rebuild its context, not keep both alive.
+    list(service.ask(chat_a, "q"))
+
+    assert service.engine.chats_created == 3
+    assert service._chat_game_id == game_a
+
+
+def test_delete_game_drops_its_live_chat(service):
+    game_id = service.store.add_game("A", "a.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    chat_id = service.add_chat(game_id)
+
+    list(service.ask(chat_id, "q"))
+    service.delete_game(game_id)
+
+    assert service._chat is None
+    assert service._chat_game_id is None
+
+
 def test_ask_renames_chat_from_first_question(service):
     game_id = service.store.add_game("Fake", "fake.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)

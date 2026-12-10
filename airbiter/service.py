@@ -10,7 +10,6 @@ from __future__ import annotations
 import gc
 import logging
 import threading
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -52,9 +51,11 @@ class Service:
         self._model_error: str | None = None
         self._model_lock = threading.Lock()
         self._chat_lock = threading.Lock()
-        # game_id -> Chat, kept warm so chats of the same PDF share the
-        # already-prefilled rulebook.
-        self._chat_cache: "OrderedDict[int, Any]" = OrderedDict()
+        # Exactly one live Chat at a time. A Chat owns a KV cache sized for the
+        # whole rulebook, so keeping more than one alive is what exhausts RAM;
+        # chats of the same PDF still share this single prefilled context.
+        self._chat: Any = None
+        self._chat_game_id: int | None = None
         self._generation_lock = threading.Lock()
         self._active: dict[str, Any] = {}
 
@@ -138,8 +139,7 @@ class Service:
         self.store.update_game(game_id, status="error", error=message)
 
     def delete_game(self, game_id: int) -> None:
-        with self._chat_lock:
-            self._chat_cache.pop(game_id, None)
+        self._drop_chat_for(game_id)
         self.store.delete_game(game_id)
 
     def get_game(self, game_id: int) -> dict[str, Any] | None:
@@ -153,8 +153,8 @@ class Service:
         return self.store.add_chat(game_id, title)
 
     def delete_chat(self, chat_id: int) -> None:
-        with self._chat_lock:
-            self._chat_cache.pop(chat_id, None)
+        # The live Chat is shared by every conversation of the PDF, so deleting
+        # one conversation must not drop it.
         self.store.delete_chat(chat_id)
 
     def get_messages(self, chat_id: int) -> list[dict[str, Any]]:
@@ -166,22 +166,26 @@ class Service:
             return None
         return self.store.get_game(chat["game_id"])
 
-    def _get_chat(self, game_id: int, n_ctx: int):
-        """Return the shared Chat for this PDF, creating it if needed.
+    def _drop_chat_for(self, game_id: int) -> None:
+        """Release the live Chat if it belongs to this PDF."""
+        with self._chat_lock:
+            if self._chat_game_id == game_id:
+                self._chat = None
+                self._chat_game_id = None
 
-        The Chat is deliberately keyed by game, not by chat: every chat of a
-        PDF reuses the same prefilled rulebook, so switching conversations only
-        costs re-prefilling the (small) conversation, not the whole book.
+    def _get_chat(self, game_id: int, n_ctx: int):
+        """Return the single live Chat for this PDF, creating it if needed.
+
+        Only one Chat is ever kept alive. The Chat is keyed by game, not by
+        conversation, so chats of the same PDF share the prefilled rulebook;
+        switching to another PDF replaces the Chat and frees its KV cache.
         """
         with self._chat_lock:
-            chat = self._chat_cache.get(game_id)
-            if chat is not None:
-                self._chat_cache.move_to_end(game_id)
-                return chat
-            while len(self._chat_cache) >= max(1, config.MAX_LIVE_CONTEXTS):
-                self._chat_cache.popitem(last=False)
+            if self._chat is not None and self._chat_game_id == game_id:
+                return self._chat
             chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
-            self._chat_cache[game_id] = chat
+            self._chat = chat
+            self._chat_game_id = game_id
             return chat
 
     # ------------------------------------------------------------- generation
@@ -280,7 +284,8 @@ class Service:
             except Exception:
                 pass
         with self._chat_lock:
-            self._chat_cache.clear()
+            self._chat = None
+            self._chat_game_id = None
         self.engine.model = None
         try:
             self.store.close()
