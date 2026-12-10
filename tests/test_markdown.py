@@ -7,6 +7,7 @@ stubs, and calling ``renderMarkdown``.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -34,15 +35,20 @@ sandbox.addEventListener = () => {};
 vm.createContext(sandbox);
 vm.runInContext(markdown, sandbox, { filename: 'markdown-it.min.js' });
 vm.runInContext(app, sandbox, { filename: 'app.js' });
-process.stdout.write(sandbox.renderMarkdown(fs.readFileSync(0, 'utf8')));
+const input = fs.readFileSync(0, 'utf8');
+const mode = process.env.MODE || 'render';
+if (mode === 'assistant') process.stdout.write(sandbox.renderAssistant(input, true));
+else if (mode === 'split') process.stdout.write(JSON.stringify(sandbox.splitReasoning(input, true)));
+else process.stdout.write(sandbox.renderMarkdown(input));
 """
 
 
-def _render(source: str) -> str:
+def _render(source: str, mode: str = "render") -> str:
     env = {
         **os.environ,
         "APP_JS": str(APP_JS),
         "MARKDOWN_JS": str(MARKDOWN_JS),
+        "MODE": mode,
     }
     result = subprocess.run(
         ["node", "-e", _HARNESS],
@@ -97,3 +103,27 @@ def test_raw_html_is_escaped():
     html = _render("hello <script>alert(1)</script> world\n")
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
+
+
+# Gemma-4 wraps its reasoning in a "thought" channel; the raw tags are built
+# from pieces here for the same reason as in app.js.
+CHANNEL_OPEN = "<|" + "channel>" + "thought"
+CHANNEL_CLOSE = "<" + "channel|>"
+
+
+def test_gemma_channel_reasoning_is_split_out():
+    raw = CHANNEL_OPEN + "\nLet me check the rules.\n" + CHANNEL_CLOSE + "\n\nYou may not.\n"
+    html = _render(raw, mode="assistant")
+    assert '<details class="reasoning"' in html
+    assert "Let me check the rules." in html
+    assert "You may not." in html
+    # The reasoning comes before the answer.
+    assert html.index("Let me check the rules.") < html.index("You may not.")
+
+
+def test_gemma_channel_without_opening_still_splits():
+    # The opening tag is baked into the prompt, so only the closing one streams.
+    raw = "Let me check the rules.\n" + CHANNEL_CLOSE + "\n\nYou may not.\n"
+    split = json.loads(_render(raw, mode="split"))
+    assert "Let me check the rules." in split["reasoning"]
+    assert "You may not." in split["answer"]

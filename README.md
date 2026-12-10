@@ -175,15 +175,17 @@ Airbiter splits that channel from the final answer and shows it in a collapsible
 the answer begins (you can reopen it whenever you like). The model's reasoning
 text is rendered as Markdown too.
 
-A subtlety: many chat templates (Qwen included) bake the *opening* delimiter
-into the prompt, so the token stream only ever contains the **closing** one.
-`splitReasoning()` therefore handles three shapes — an explicit opening
-delimiter, a bare closing delimiter, and (mid-stream, before any
-delimiter has arrived) an implicit reasoning channel while thinking is on.
-Whether thinking is on is reported by `/api/status` as `thinking`, so the
-front end knows how to treat untagged text while streaming. On completion the
-strict split is used, so a plain answer is never hidden inside the reasoning
-block.
+Two delimiter families are recognised: the Qwen-style think tags, and the
+Gemma-4 *thought channel* (its opening marker is the channel tag followed by
+`thought`, and it closes with the reversed channel tag). Many chat templates
+bake the *opening* delimiter into the prompt, so the token stream only ever
+contains the **closing** one. `splitReasoning()` therefore handles three
+shapes — an explicit opening delimiter, a bare closing delimiter, and
+(mid-stream, before any delimiter has arrived) an implicit reasoning channel
+while thinking is on. Whether thinking is on is reported by `/api/status` as
+`thinking`, so the front end knows how to treat untagged text while streaming.
+On completion the strict split is used, so a plain answer is never hidden
+inside the reasoning block.
 
 ### Turning thinking off
 

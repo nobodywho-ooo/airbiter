@@ -19,10 +19,21 @@ function escapeHtml(value) {
 }
 
 // Delimiters the model wraps its reasoning in. Built from pieces because the
-// raw token confuses some tooling.
+// raw tokens confuse some tooling.
 const THINK = 'thi' + 'nk';
-const REASONING_OPEN = ['<' + THINK, '<|' + THINK + '|>', '<|' + THINK + '>'];
-const REASONING_CLOSE = ['</' + THINK, '<|/' + THINK + '|>', '<|/' + THINK + '>'];
+const CHANNEL = '<|' + 'channel>';
+const CHANNEL_END = '<' + 'channel|>';
+// Order matters for ties in findEarliest: the longer open tag must win.
+const REASONING_OPEN = [
+  // Qwen: the opening tag is usually baked into the prompt, not streamed.
+  '<' + THINK, '<|' + THINK + '|>', '<|' + THINK + '>',
+  // Gemma-4: reasoning lives in a "thought" channel.
+  CHANNEL + 'thought', CHANNEL,
+];
+const REASONING_CLOSE = [
+  '</' + THINK, '<|/' + THINK + '|>', '<|/' + THINK + '>',
+  CHANNEL_END,
+];
 
 function findEarliest(text, tokens) {
   let best = null;
