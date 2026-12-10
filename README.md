@@ -217,5 +217,8 @@ node --check airbiter/web/app.js # syntax-check the front end
 ```
 
 The front end is plain JS (no build step), so `airbiter/web/app.js` is served as
-written. If you touch the Rust side of NobodyWho, rebuild the extension as
-described in [Setup](#setup).
+written. Markdown is rendered by [markdown-it](https://github.com/markdown-it/markdown-it)
+(MIT), vendored as `airbiter/web/vendor/markdown-it.min.js` and loaded before
+`app.js`; raw HTML is disabled so model output cannot inject markup. If you
+touch the Rust side of NobodyWho, rebuild the extension as described in
+[Setup](#setup).

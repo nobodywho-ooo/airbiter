@@ -143,6 +143,12 @@ def test_index_is_served(server_url):
     assert b"Airbiter" in body
 
 
+def test_vendored_markdown_is_served(server_url):
+    status, body = _get(server_url + "/vendor/markdown-it.min.js")
+    assert status == 200
+    assert b"markdown-it" in body
+
+
 def test_upload_streams_progress(server_url):
     status, body = _post(server_url + "/api/games?name=Fake", b"pdf-bytes", "application/pdf")
     events = _lines(body)

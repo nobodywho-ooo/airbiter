@@ -68,118 +68,23 @@ function splitReasoning(raw, reasoningExpected) {
   return { reasoning: '', answer: text };
 }
 
-function inlineMarkdown(text) {
-  let s = escapeHtml(text);
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  return s;
-}
+// Markdown is rendered by markdown-it (vendored in web/vendor, loaded before
+// this file). Raw HTML is off so model output can never inject markup, and soft
+// line breaks are kept as <br> because the model tends to put each sentence on
+// its own line.
+const markdown = window.markdownit({ html: false, breaks: true });
 
-function isBlockStart(line) {
-  return /^\s*$/.test(line)
-    || /^```/.test(line)
-    || /^#{1,6}\s/.test(line)
-    || /^\s*[-*+]\s+/.test(line)
-    || /^\s*\d+[.)]\s+/.test(line)
-    || /^\s*>/.test(line)
-    || /^\s*(---|\*\*\*|___)\s*$/.test(line);
-}
-
-// Parse a whole list block at once. Handling lists line by line used to close
-// the <ol> at the first indented explanation or blank line, so every item got
-// its own <ol> (numbering restarted at 1) and the explanations fell outside the
-// list. Blank lines between items (a "loose" list) and continuation lines now
-// stay inside one list.
-function parseList(lines, start, type) {
-  const itemRegex = type === 'ul' ? /^\s*[-*+]\s+(.*)$/ : /^\s*\d+[.)]\s+(.*)$/;
-  const items = [];
-  let i = start;
-  while (i < lines.length) {
-    if (!lines[i].trim()) {
-      // A blank line only ends the list if no item of the same kind follows.
-      let j = i;
-      while (j < lines.length && !lines[j].trim()) j += 1;
-      if (j < lines.length && itemRegex.test(lines[j])) { i = j; continue; }
-      break;
-    }
-    const match = lines[i].match(itemRegex);
-    if (!match) break;
-    const parts = [match[1].trim()];
-    i += 1;
-    // Continuation lines (indented or lazy) belong to this item.
-    while (i < lines.length) {
-      const next = lines[i];
-      if (!next.trim() || itemRegex.test(next) || isBlockStart(next)) break;
-      parts.push(next.trim());
-      i += 1;
-    }
-    items.push(parts);
-  }
-  return { items, next: i };
-}
+// Open links in the system browser rather than navigating the webview away.
+const defaultLinkOpen = markdown.renderer.rules.link_open
+  || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  tokens[idx].attrSet('target', '_blank');
+  tokens[idx].attrSet('rel', 'noopener noreferrer');
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
 
 function renderMarkdown(text) {
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
-  const out = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (/^```/.test(line)) {
-      const code = [];
-      i += 1;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) { code.push(lines[i]); i += 1; }
-      i += 1;
-      out.push('<pre><code>' + escapeHtml(code.join('\n')) + '</code></pre>');
-      continue;
-    }
-
-    if (!line.trim()) { i += 1; continue; }
-    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) { out.push('<hr>'); i += 1; continue; }
-
-    const heading = line.match(/^(#{1,6})\s+(.*)$/);
-    if (heading) {
-      const level = heading[1].length;
-      out.push('<h' + level + '>' + inlineMarkdown(heading[2]) + '</h' + level + '>');
-      i += 1;
-      continue;
-    }
-
-    if (/^\s*>\s?/.test(line)) {
-      const quote = [];
-      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-        quote.push(lines[i].replace(/^\s*>\s?/, ''));
-        i += 1;
-      }
-      out.push('<blockquote>' + renderMarkdown(quote.join('\n')) + '</blockquote>');
-      continue;
-    }
-
-    const isBullet = /^\s*[-*+]\s+/.test(line);
-    const isOrdered = /^\s*\d+[.)]\s+/.test(line);
-    if (isBullet || isOrdered) {
-      const type = isBullet ? 'ul' : 'ol';
-      const { items, next } = parseList(lines, i, type);
-      out.push('<' + type + '>');
-      for (const parts of items) {
-        // Keep the model's line breaks inside an item (e.g. a heading sentence
-        // followed by its explanation).
-        out.push('<li>' + parts.map((part) => inlineMarkdown(part)).join('<br>') + '</li>');
-      }
-      out.push('</' + type + '>');
-      i = next;
-      continue;
-    }
-
-    const paragraph = [line];
-    i += 1;
-    while (i < lines.length && !isBlockStart(lines[i])) { paragraph.push(lines[i]); i += 1; }
-    out.push('<p>' + inlineMarkdown(paragraph.join(' ')) + '</p>');
-  }
-  return out.join('\n');
+  return markdown.render(String(text));
 }
 
 // Reasoning goes into a collapsible block; the rest is the answer. While the
