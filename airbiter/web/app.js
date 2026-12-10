@@ -168,6 +168,13 @@ function pendingHtml(label) {
     + '<span class="dots"><span></span><span></span><span></span></span>';
 }
 
+// While the model is thinking, show the same collapsible Reasoning block it will
+// fill in, rather than a bare "working…" placeholder.
+function pendingReasoningHtml(label) {
+  return '<details class="reasoning" open><summary>Reasoning</summary>'
+    + '<div class="reasoning-body">' + pendingHtml(label) + '</div></details>';
+}
+
 async function api(path, options) {
   const res = await fetch(path, options);
   if (!res.ok) {
@@ -511,8 +518,13 @@ async function send() {
   const body = wrap.querySelector('.body');
   body.classList.add('rendered');
   // Shown until the first token arrives; prefilling a whole rulebook can take
-  // a long time, so an empty bubble is not good enough.
-  body.innerHTML = pendingHtml(isFirstQuestion ? 'Reading the rulebook…' : 'Thinking…');
+  // a long time, so an empty bubble is not good enough. When thinking is on,
+  // show the Reasoning block straight away so it is visible while the model
+  // thinks rather than only after the first token.
+  const placeholder = isFirstQuestion ? 'Reading the rulebook…' : 'Thinking…';
+  body.innerHTML = reasoningEnabled()
+    ? pendingReasoningHtml(placeholder)
+    : pendingHtml(placeholder);
   let answer = '';
   let gotToken = false;
   let lastRender = 0;
@@ -540,7 +552,11 @@ async function send() {
         const now = performance.now();
         if (now - lastRender > 80) {
           lastRender = now;
-          body.innerHTML = renderAssistant(answer, reasoningEnabled());
+          // The first few tokens are just the opening delimiter, which renders
+          // to nothing; keep the Reasoning placeholder until real text lands.
+          const html = renderAssistant(answer, reasoningEnabled());
+          body.innerHTML = html
+            || (reasoningEnabled() ? pendingReasoningHtml('Thinking…') : '');
           scrollMessages();
         }
       } else if (event.type === 'done') {
