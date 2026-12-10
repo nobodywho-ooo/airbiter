@@ -116,7 +116,9 @@ RESERVED_FOR_REPLY: int = 4096
 # machine out of RAM. Chats of the same PDF still share the prefilled rulebook.
 N_THREADS: int | None = None
 
-# Enable the model's explicit reasoning channel where supported.
+# Default for the model's explicit reasoning (thinking) channel where
+# supported. This is only the startup default: the UI toggle can turn thinking
+# on or off at runtime (see Service.set_thinking).
 ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
 
 # ---------------------------------------------------------------------------

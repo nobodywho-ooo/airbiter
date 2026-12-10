@@ -31,17 +31,20 @@ class _Chat:
 
 class _Engine:
     label = "FakeModel"
+    mtp_enabled = False
 
     def __init__(self):
         self.model = types.SimpleNamespace(max_ctx=262144)
         self.chat = _Chat()
         self.chats_created = 0
+        self.last_thinking = None
 
     def resolve_n_ctx(self, tokens):
         return 8192
 
-    def new_chat(self, system_prompt=None, n_ctx=None):
+    def new_chat(self, system_prompt=None, n_ctx=None, thinking=None):
         self.chats_created += 1
+        self.last_thinking = thinking
         return self.chat
 
 
@@ -126,6 +129,28 @@ def test_only_one_chat_is_live_at_a_time(service):
 
     assert service.engine.chats_created == 3
     assert service._chat_game_id == game_a
+
+
+def test_toggling_thinking_rebuilds_the_chat(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    chat_id = service.add_chat(game_id)
+
+    list(service.ask(chat_id, "q"))
+    assert service.engine.chats_created == 1
+    assert service.engine.last_thinking is True
+
+    assert service.set_thinking(False) is False
+    list(service.ask(chat_id, "q"))
+
+    # The template changed, so the Chat is rebuilt with thinking off.
+    assert service.engine.chats_created == 2
+    assert service.engine.last_thinking is False
+    assert service.status()["thinking"] is False
+
+    # Setting it to the same value does not rebuild anything.
+    service.set_thinking(False)
+    assert service.engine.chats_created == 2
 
 
 def test_delete_game_drops_its_live_chat(service):

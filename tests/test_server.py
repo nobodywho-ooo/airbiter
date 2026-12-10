@@ -12,6 +12,7 @@ from airbiter.server import create_server
 class _FakeService:
     def __init__(self):
         self.stopped = []
+        self.thinking = True
 
     def status(self):
         return {
@@ -79,6 +80,10 @@ class _FakeService:
 
     def stop(self, chat_id):
         self.stopped.append(chat_id)
+
+    def set_thinking(self, value):
+        self.thinking = bool(value)
+        return self.thinking
 
 
 @pytest.fixture
@@ -161,6 +166,12 @@ def test_stop_and_delete_routes(server_url):
     assert status == 200
     status, _ = _delete(server_url + "/api/chats/5")
     assert status == 200
+
+
+def test_thinking_toggle_route(server_url):
+    status, body = _post(server_url + "/api/thinking", json.dumps({"thinking": False}).encode())
+    assert status == 200
+    assert json.loads(body) == {"thinking": False}
 
 
 def test_client_log_endpoint(server_url):

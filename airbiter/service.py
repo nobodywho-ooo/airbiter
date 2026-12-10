@@ -81,6 +81,11 @@ class Service:
         # chats of the same PDF still share this single prefilled context.
         self._chat: Any = None
         self._chat_game_id: int | None = None
+        self._chat_thinking: bool | None = None
+        # Whether the model should use its explicit reasoning (thinking)
+        # channel. Runtime-switchable; changing it drops the live Chat so the
+        # next answer is rendered with the new template setting.
+        self._thinking: bool = config.ENABLE_REASONING
         self._generation_lock = threading.Lock()
         self._active: dict[str, Any] = {}
 
@@ -106,7 +111,7 @@ class Service:
             "model": self.engine.label,
             "max_ctx": model.max_ctx if model is not None else None,
             "ocr": has_ocr(),
-            "reasoning": config.ENABLE_REASONING,
+            "thinking": self._thinking,
             "mtp": self.engine.mtp_enabled,
             "default_ctx_max": config.N_CTX_MAX,
         }
@@ -192,26 +197,46 @@ class Service:
             return None
         return self.store.get_game(chat["game_id"])
 
+    def set_thinking(self, value: bool) -> bool:
+        """Turn the model's thinking channel on or off. Returns the new value."""
+        value = bool(value)
+        with self._chat_lock:
+            if value != self._thinking:
+                self._thinking = value
+                # The template changes, so the prefilled prefix no longer
+                # matches; drop the Chat and let the next ask rebuild it.
+                self._chat = None
+                self._chat_game_id = None
+                self._chat_thinking = None
+        return self._thinking
+
     def _drop_chat_for(self, game_id: int) -> None:
         """Release the live Chat if it belongs to this PDF."""
         with self._chat_lock:
             if self._chat_game_id == game_id:
                 self._chat = None
                 self._chat_game_id = None
+                self._chat_thinking = None
 
-    def _get_chat(self, game_id: int, n_ctx: int):
+    def _get_chat(self, game_id: int, n_ctx: int, thinking: bool):
         """Return the single live Chat for this PDF, creating it if needed.
 
         Only one Chat is ever kept alive. The Chat is keyed by game, not by
         conversation, so chats of the same PDF share the prefilled rulebook;
-        switching to another PDF replaces the Chat and frees its KV cache.
+        switching to another PDF (or toggling thinking) replaces the Chat and
+        frees its KV cache.
         """
         with self._chat_lock:
-            if self._chat is not None and self._chat_game_id == game_id:
+            if (
+                self._chat is not None
+                and self._chat_game_id == game_id
+                and self._chat_thinking == thinking
+            ):
                 return self._chat
-            chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx)
+            chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx, thinking=thinking)
             self._chat = chat
             self._chat_game_id = game_id
+            self._chat_thinking = thinking
             return chat
 
     # ------------------------------------------------------------- generation
@@ -237,7 +262,7 @@ class Service:
 
             n_ctx = self.engine.resolve_n_ctx(game.get("token_count") or 0)
             try:
-                chat = self._get_chat(game["id"], n_ctx)
+                chat = self._get_chat(game["id"], n_ctx, self._thinking)
             except Exception as exc:
                 log.warning("Could not create a %s-token context for chat %s: %s", n_ctx, chat_id, exc)
                 yield {
@@ -320,6 +345,7 @@ class Service:
         with self._chat_lock:
             self._chat = None
             self._chat_game_id = None
+            self._chat_thinking = None
         self.engine.model = None
         try:
             self.store.close()

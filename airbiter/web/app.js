@@ -280,11 +280,20 @@ function renderStatus() {
   $('#send').disabled = state.generating;
 }
 
+// Keep the "Think" checkbox in step with the server, without clobbering it
+// while the user is interacting with it.
+function syncThinkingToggle() {
+  const box = $('#thinking-toggle');
+  if (!box || document.activeElement === box) return;
+  box.disabled = !state.status;
+  if (state.status) box.checked = Boolean(state.status.thinking);
+}
+
 // Some chat templates bake the opening reasoning delimiter into the prompt, so
-// only the closing one is streamed. When reasoning is on, streamed text with no
+// only the closing one is streamed. When thinking is on, streamed text with no
 // delimiter yet is still the reasoning channel.
 function reasoningEnabled() {
-  return Boolean(state.status && state.status.reasoning);
+  return Boolean(state.status && state.status.thinking);
 }
 
 function syncSendButton() {
@@ -299,6 +308,7 @@ async function refreshStatus() {
     state.status = null;
   }
   renderStatus();
+  syncThinkingToggle();
   return Boolean(state.status && (state.status.ready || state.status.error));
 }
 
@@ -640,6 +650,19 @@ function init() {
   $('#delete-chat').addEventListener('click', deleteChat);
   $('#send').addEventListener('click', send);
   $('#stop').addEventListener('click', stop);
+  $('#thinking-toggle').addEventListener('change', async (event) => {
+    const thinking = event.target.checked;
+    try {
+      const res = await api('/api/thinking', {
+        method: 'POST',
+        body: JSON.stringify({ thinking }),
+      });
+      if (state.status) state.status.thinking = res.thinking;
+    } catch (err) {
+      logError('Could not change thinking: ' + err.message);
+      event.target.checked = !thinking;
+    }
+  });
   $('#input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();

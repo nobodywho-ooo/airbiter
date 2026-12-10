@@ -120,12 +120,21 @@ class Engine:
         n_ctx = _round_up(max(needed, config.N_CTX_MIN), 4096)
         return min(n_ctx, cap)
 
-    def new_chat(self, system_prompt: str = SYSTEM_PROMPT, n_ctx: int | None = None):
+    def new_chat(
+        self,
+        system_prompt: str = SYSTEM_PROMPT,
+        n_ctx: int | None = None,
+        thinking: bool | None = None,
+    ):
         from nobodywho import Chat, ContextShiftOptions, MtpConfig
 
         if n_ctx is None:
             n_ctx = self.resolve_n_ctx(0)
-        variables = {"enable_thinking": True} if config.ENABLE_REASONING else {}
+        if thinking is None:
+            thinking = config.ENABLE_REASONING
+        # Pass the flag explicitly: the template only disables thinking when it
+        # sees the variable set to false, not when it is absent.
+        variables = {"enable_thinking": bool(thinking)}
         mtp = None
         if self.mtp_enabled:
             mtp = MtpConfig(k_max=config.MTP_K_MAX, p_min=config.MTP_P_MIN)

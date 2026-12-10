@@ -178,6 +178,10 @@ class Handler(BaseHTTPRequestHandler):
             self.service.stop(int(parts[2]))
             return self._send_json({"ok": True})
 
+        if path == "/api/thinking":
+            value = bool(self._read_json().get("thinking"))
+            return self._send_json({"thinking": self.service.set_thinking(value)})
+
         if path == "/api/log":
             payload = self._read_json()
             level = str(payload.get("level") or "info").lower()

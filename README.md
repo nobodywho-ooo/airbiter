@@ -144,8 +144,10 @@ KV cache, ~64 KiB/token at f16):
 | 160k   | ~10 GiB        |
 
 Image cost for the `qwen3vl` projector is roughly
-`ceil(width / 32) * ceil(height / 32)` tokens. Set `AIRBITER_REASONING=0` to
-turn the reasoning channel off (see [Answers and reasoning](#answers-and-reasoning)).
+`ceil(width / 32) * ceil(height / 32)` tokens. The **Think** toggle in the top
+bar turns the reasoning channel on or off at runtime; `AIRBITER_REASONING=0`
+only changes its startup default (see
+[Answers and reasoning](#answers-and-reasoning)).
 
 Because the whole book is prefilled at once, a very large rulebook can still run
 out of GPU memory while being read even though the context size itself was
@@ -170,11 +172,24 @@ A subtlety: many chat templates (Qwen included) bake the *opening* delimiter
 into the prompt, so the token stream only ever contains the **closing** one.
 `splitReasoning()` therefore handles three shapes — an explicit opening
 delimiter, a bare closing delimiter, and (mid-stream, before any
-delimiter has arrived) an implicit reasoning channel when
-`AIRBITER_REASONING=1`. Whether reasoning is on is reported by `/api/status`
-so the front end knows how to treat untagged text while streaming. On
-completion the strict split is used, so a plain answer is never hidden inside
-the reasoning block.
+delimiter has arrived) an implicit reasoning channel while thinking is on.
+Whether thinking is on is reported by `/api/status` as `thinking`, so the
+front end knows how to treat untagged text while streaming. On completion the
+strict split is used, so a plain answer is never hidden inside the reasoning
+block.
+
+### Turning thinking off
+
+The **Think** checkbox in the top bar toggles the model's reasoning channel at
+runtime (it starts from `AIRBITER_REASONING`, default on). The choice is sent to
+`POST /api/thinking` and applies to the next answer; because it changes the chat
+template, the live context is dropped and the rulebook is prefilled again on the
+next question. Use it when a reply is dominated by a long chain of thought, or
+to save the tokens/time it costs.
+
+Turning thinking *down* rather than off isn't wired up: the Qwen template has a
+`reasoning_effort` setting (`xhigh`/`high`/`medium`/`low`), but nobodywho's
+`template_variables` only accepts booleans, so it can't be passed.
 
 ## Logging
 
