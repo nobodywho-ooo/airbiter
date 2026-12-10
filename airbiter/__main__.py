@@ -43,7 +43,11 @@ def main() -> None:
             "pywebview is required to open the system webview. Run `uv sync` first."
         ) from exc
 
-    webview.create_window("Airbiter", url, width=1440, height=920, min_size=(960, 640))
+    # pywebview disables text selection by default (it injects
+    # `body { user-select: none }`); turn it back on so messages can be copied.
+    webview.create_window(
+        "Airbiter", url, width=1440, height=920, min_size=(960, 640), text_select=True
+    )
     try:
         webview.start()
     finally:
