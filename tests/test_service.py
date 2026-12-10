@@ -171,6 +171,22 @@ def test_explain_error_translates_oom():
     assert explain_error(ValueError("boom")) == "ValueError: boom"
 
 
+def test_explain_error_recognises_mtp_oom():
+    from airbiter.service import explain_error
+
+    # Shape of the error nobodywho raises when Metal OOMs mid-draft: no
+    # "out of memory" text, just a speculative status -3.
+    message = explain_error(
+        ValueError(
+            "Error syncing context with chat history: Error reading token render "
+            "into model MTP speculative decode call failed: llama.cpp MTP "
+            "speculative call failed with status -3"
+        )
+    )
+    assert "MTP speculative decoding" in message
+    assert "AIRBITER_MTP=0" in message
+
+
 def test_ask_before_model_ready(service):
     service._model_ready = False
     assert list(service.ask(1, "hi")) == [

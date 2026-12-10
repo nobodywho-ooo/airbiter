@@ -27,20 +27,45 @@ _OOM_MARKERS = (
     "Insufficient memory for context",
     "Decode Error -3",
     "failed decoding",
+    # llama.cpp reports a failed Metal/GPU compute as a bare status -3, which
+    # the MTP and non-MTP paths wrap without saying "out of memory".
+    "status -3",
+)
+
+# MTP failures that are really GPU OOM, to give a more specific hint.
+_MTP_MARKERS = (
+    "MTP speculative",
+    "MTP draft",
+    "mtp_speculative",
+)
+
+_OOM_HINT = (
+    "Try a smaller model (AIRBITER_MODEL=bonsai-27b), a larger machine, or a "
+    "smaller rulebook."
 )
 
 
 def explain_error(exc: Exception) -> str:
     """Turn opaque decode/memory failures into something actionable."""
     text = str(exc)
-    if any(marker in text for marker in _OOM_MARKERS):
+    if not any(marker in text for marker in _OOM_MARKERS):
+        return f"{type(exc).__name__}: {text}"
+
+    first_line = text.splitlines()[0]
+    if any(marker in text for marker in _MTP_MARKERS):
         return (
-            "The model ran out of memory while reading this rulebook, so this "
-            "book is too large for the model on this machine. Try a smaller model "
-            "(AIRBITER_MODEL=bonsai-27b), a larger machine, or a smaller rulebook. "
-            f"Details: {text.splitlines()[0]}"
+            "The model ran out of memory during MTP speculative decoding. MTP "
+            "sizes its draft context like the target's, so it roughly doubles "
+            "the KV cache; disable it with AIRBITER_MTP=0 (it is off by "
+            f"default). {_OOM_HINT} The GPU backend may be left in a broken "
+            "state — restart Airbiter if later answers keep failing. "
+            f"Details: {first_line}"
         )
-    return f"{type(exc).__name__}: {text}"
+    return (
+        "The model ran out of memory while reading this rulebook, so this "
+        f"book is too large for the model on this machine. {_OOM_HINT} "
+        f"Details: {first_line}"
+    )
 
 
 class Service:

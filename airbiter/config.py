@@ -123,9 +123,12 @@ ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
 # MTP (multi-token prediction) speculative decoding
 # ---------------------------------------------------------------------------
 # When the selected model has draft heads (see ``draft`` above), MTP lets the
-# model propose several tokens per step and verify them in one pass, speeding
-# up generation at the cost of ~5% more VRAM. Disable with AIRBITER_MTP=0.
-ENABLE_MTP: bool = os.environ.get("AIRBITER_MTP", "1") == "1"
+# model propose several tokens per step and verify them in one pass. It is OFF
+# by default: nobodywho sizes the draft context like the target's, so MTP
+# roughly doubles the KV cache (not the "~5% VRAM" of the draft weights alone)
+# and readily runs a large rulebook out of GPU memory. Enable with AIRBITER_MTP=1
+# on machines that can spare it.
+ENABLE_MTP: bool = os.environ.get("AIRBITER_MTP", "0") == "1"
 # Max draft tokens proposed per speculative step (llama.cpp n_max).
 MTP_K_MAX: int = int(os.environ.get("AIRBITER_MTP_K_MAX", "3"))
 # Minimum draft-token probability the drafter will propose (llama.cpp p_min).

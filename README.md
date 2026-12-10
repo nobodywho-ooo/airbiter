@@ -77,10 +77,17 @@ entry may also set `draft`, a compatible **MTP draft-heads** GGUF (see below).
 
 ## MTP (multi-token prediction)
 
-When the selected model ships MTP draft heads, Airbiter turns on speculative
+When the selected model ships MTP draft heads, Airbiter can turn on speculative
 decoding: the drafter proposes up to `k_max` tokens per step and the main model
-verifies them in a single pass, which speeds up generation for ~5% more VRAM.
-The model's draft acceptance rate is logged at the end of each answer.
+verifies them in a single pass. The model's draft acceptance rate is logged at
+the end of each answer.
+
+**MTP is off by default.** nobodywho creates the draft context with the *same*
+`n_ctx` as the target, so enabling it roughly **doubles the KV cache** (the
+"~5% VRAM" figure only counts the draft weights). On a large auto-sized
+rulebook context that readily runs the GPU out of memory, after which the Metal
+backend can be left broken until Airbiter is restarted. Turn it on with
+`AIRBITER_MTP=1` when you have headroom.
 
 Two ways to supply the draft heads:
 
@@ -100,7 +107,7 @@ heads.
 
 | Variable | Meaning |
 | -------- | ------- |
-| `AIRBITER_MTP=0` | disable MTP even when draft heads are present |
+| `AIRBITER_MTP=1` | enable MTP (off by default; roughly doubles the KV cache) |
 | `AIRBITER_MTP_K_MAX=<int>` | max draft tokens per step (default `3`) |
 | `AIRBITER_MTP_P_MIN=<float>` | min draft-token probability proposed (default `0.0`) |
 
