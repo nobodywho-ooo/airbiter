@@ -65,6 +65,24 @@ MODELS: dict[str, dict[str, str]] = {
         # Separate MTP draft heads (qwen4exp.nextn_predict_layers).
         "draft": "qwen4/mtp-Qwen4-35B-A3B-Q8_0.gguf",
     },
+    "gemma-4-12b": {
+        # Sliding-window attention with only 8 of 48 global layers (1 KV head
+        # each): ~16 KiB/token, about 4x cheaper than qwen35, so it fits large
+        # rulebooks comfortably on a 24 GB Mac.
+        "label": "Gemma-4-12B (Q4_K_M)",
+        "model": "gemma-4-12b/gemma-4-12b-it-Q4_K_M.gguf",
+        "mmproj": "gemma-4-12b/mmproj-BF16.gguf",
+        # Separate MTP draft heads (gemma4-assistant.nextn_predict_layers).
+        "draft": "gemma-4-12b/mtp-gemma-4-12b-it.gguf",
+    },
+    "gemma-4-26b-a4b": {
+        # 26B MoE with ~4B active. SWA: 5 of 30 global layers (2 KV heads
+        # each): ~20 KiB/token.
+        "label": "Gemma-4-26B-A4B (UD-Q2_K_XL)",
+        "model": "gemma-4-26b-a4b/gemma-4-26B-A4B-it-UD-Q2_K_XL.gguf",
+        "mmproj": "gemma-4-26b-a4b/mmproj-BF16.gguf",
+        "draft": "gemma-4-26b-a4b/mtp-gemma-4-26B-A4B-it.gguf",
+    },
 }
 
 SELECTED_MODEL: str = os.environ.get("AIRBITER_MODEL", "qwen3.8-27b")

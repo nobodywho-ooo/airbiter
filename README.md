@@ -94,10 +94,17 @@ Two ways to supply the draft heads:
 - **Bundled** — some GGUFs (Qwen3.5/Qwen3.8) embed the MTP layers
   (`*.nextn_predict_layers`). Point `draft` at the model file itself; nobodywho
   loads it only once. This is how the default `qwen3.8-27b` entry is set up.
-- **Separate** — the `qwen4-35b-a3b` entry points `draft` at a standalone
-  `mtp-*.gguf`.
+- **Separate** — the `qwen4-35b-a3b` and `gemma-4-12b` / `gemma-4-26b-a4b`
+  entries point `draft` at a standalone `mtp-*.gguf`. The Gemma-4 MTP draft
+  heads (`gemma4-assistant`, e.g. `mtp-gemma-4-12b-it.gguf`) are exactly what
+  nobodywho's `draft_model_path` expects.
 
 A model with no `draft` simply runs without MTP.
+
+The Gemma-4 entries are a good fit for a 24 GB Mac: sliding-window attention
+means only 8 of 48 (12B) or 5 of 30 (26B-A4B) layers cache the whole context,
+so the KV cost is ~16-20 KiB/token versus ~64 KiB/token for the Qwen3.8/qwen35
+models.
 
 Note: `bonsai-27b` ships a `Bonsai-27B-dspark-Q4_1.gguf`, but that is a
 DFlash/**DSpark** draft model — a different speculative mechanism that
