@@ -88,19 +88,47 @@ function isBlockStart(line) {
     || /^\s*(---|\*\*\*|___)\s*$/.test(line);
 }
 
+// Parse a whole list block at once. Handling lists line by line used to close
+// the <ol> at the first indented explanation or blank line, so every item got
+// its own <ol> (numbering restarted at 1) and the explanations fell outside the
+// list. Blank lines between items (a "loose" list) and continuation lines now
+// stay inside one list.
+function parseList(lines, start, type) {
+  const itemRegex = type === 'ul' ? /^\s*[-*+]\s+(.*)$/ : /^\s*\d+[.)]\s+(.*)$/;
+  const items = [];
+  let i = start;
+  while (i < lines.length) {
+    if (!lines[i].trim()) {
+      // A blank line only ends the list if no item of the same kind follows.
+      let j = i;
+      while (j < lines.length && !lines[j].trim()) j += 1;
+      if (j < lines.length && itemRegex.test(lines[j])) { i = j; continue; }
+      break;
+    }
+    const match = lines[i].match(itemRegex);
+    if (!match) break;
+    const parts = [match[1].trim()];
+    i += 1;
+    // Continuation lines (indented or lazy) belong to this item.
+    while (i < lines.length) {
+      const next = lines[i];
+      if (!next.trim() || itemRegex.test(next) || isBlockStart(next)) break;
+      parts.push(next.trim());
+      i += 1;
+    }
+    items.push(parts);
+  }
+  return { items, next: i };
+}
+
 function renderMarkdown(text) {
   const lines = String(text).replace(/\r\n/g, '\n').split('\n');
   const out = [];
-  let listType = null;
-  const closeList = () => {
-    if (listType) { out.push('</' + listType + '>'); listType = null; }
-  };
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
 
     if (/^```/.test(line)) {
-      closeList();
       const code = [];
       i += 1;
       while (i < lines.length && !/^```\s*$/.test(lines[i])) { code.push(lines[i]); i += 1; }
@@ -109,12 +137,11 @@ function renderMarkdown(text) {
       continue;
     }
 
-    if (!line.trim()) { closeList(); i += 1; continue; }
-    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) { closeList(); out.push('<hr>'); i += 1; continue; }
+    if (!line.trim()) { i += 1; continue; }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) { out.push('<hr>'); i += 1; continue; }
 
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
-      closeList();
       const level = heading[1].length;
       out.push('<h' + level + '>' + inlineMarkdown(heading[2]) + '</h' + level + '>');
       i += 1;
@@ -122,7 +149,6 @@ function renderMarkdown(text) {
     }
 
     if (/^\s*>\s?/.test(line)) {
-      closeList();
       const quote = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
         quote.push(lines[i].replace(/^\s*>\s?/, ''));
@@ -132,29 +158,27 @@ function renderMarkdown(text) {
       continue;
     }
 
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-    if (bullet) {
-      if (listType !== 'ul') { closeList(); out.push('<ul>'); listType = 'ul'; }
-      out.push('<li>' + inlineMarkdown(bullet[1]) + '</li>');
-      i += 1;
+    const isBullet = /^\s*[-*+]\s+/.test(line);
+    const isOrdered = /^\s*\d+[.)]\s+/.test(line);
+    if (isBullet || isOrdered) {
+      const type = isBullet ? 'ul' : 'ol';
+      const { items, next } = parseList(lines, i, type);
+      out.push('<' + type + '>');
+      for (const parts of items) {
+        // Keep the model's line breaks inside an item (e.g. a heading sentence
+        // followed by its explanation).
+        out.push('<li>' + parts.map((part) => inlineMarkdown(part)).join('<br>') + '</li>');
+      }
+      out.push('</' + type + '>');
+      i = next;
       continue;
     }
 
-    const ordered = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (ordered) {
-      if (listType !== 'ol') { closeList(); out.push('<ol>'); listType = 'ol'; }
-      out.push('<li>' + inlineMarkdown(ordered[1]) + '</li>');
-      i += 1;
-      continue;
-    }
-
-    closeList();
     const paragraph = [line];
     i += 1;
     while (i < lines.length && !isBlockStart(lines[i])) { paragraph.push(lines[i]); i += 1; }
     out.push('<p>' + inlineMarkdown(paragraph.join(' ')) + '</p>');
   }
-  closeList();
   return out.join('\n');
 }
 
