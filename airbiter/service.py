@@ -40,7 +40,7 @@ _MTP_MARKERS = (
 )
 
 _OOM_HINT = (
-    "Try a smaller model (AIRBITER_MODEL=bonsai-27b), a larger machine, or a "
+    "Try a smaller model (AIRBITER_MODEL=gemma-4-12b), a larger machine, or a "
     "smaller rulebook."
 )
 
@@ -82,6 +82,7 @@ class Service:
         self._chat: Any = None
         self._chat_game_id: int | None = None
         self._chat_thinking: bool | None = None
+        self._chat_n_ctx: int | None = None
         # Whether the model should use its explicit reasoning (thinking)
         # channel. Runtime-switchable; changing it drops the live Chat so the
         # next answer is rendered with the new template setting.
@@ -208,6 +209,7 @@ class Service:
                 self._chat = None
                 self._chat_game_id = None
                 self._chat_thinking = None
+                self._chat_n_ctx = None
         return self._thinking
 
     def _drop_chat_for(self, game_id: int) -> None:
@@ -217,6 +219,7 @@ class Service:
                 self._chat = None
                 self._chat_game_id = None
                 self._chat_thinking = None
+                self._chat_n_ctx = None
 
     def _get_chat(self, game_id: int, n_ctx: int, thinking: bool):
         """Return the single live Chat for this PDF, creating it if needed.
@@ -231,12 +234,14 @@ class Service:
                 self._chat is not None
                 and self._chat_game_id == game_id
                 and self._chat_thinking == thinking
+                and self._chat_n_ctx == n_ctx
             ):
                 return self._chat
             chat = self.engine.new_chat(SYSTEM_PROMPT, n_ctx=n_ctx, thinking=thinking)
             self._chat = chat
             self._chat_game_id = game_id
             self._chat_thinking = thinking
+            self._chat_n_ctx = n_ctx
             return chat
 
     # ------------------------------------------------------------- generation
@@ -346,6 +351,7 @@ class Service:
             self._chat = None
             self._chat_game_id = None
             self._chat_thinking = None
+            self._chat_n_ctx = None
         self.engine.model = None
         try:
             self.store.close()

@@ -31,7 +31,8 @@ games (PDFs)  ->  chats  ->  conversation
 - **Inference** — one model is loaded once and shared. Context shifting is
   disabled so the rulebook is never silently evicted. The context window is
   sized from the rulebook; the app warns you if it cannot fit. When the model
-  has MTP draft heads, speculative decoding is enabled (see
+  has MTP draft heads, speculative decoding can be enabled with
+  `AIRBITER_MTP=1` (it is off by default; see
   [MTP](#mtp-multi-token-prediction)).
 - **Contexts** — exactly one `Chat` (and therefore one KV cache) is kept alive
   at a time. The `Chat` is keyed by **PDF**, not by conversation, so every chat

@@ -83,34 +83,46 @@ function splitReasoning(raw, reasoningExpected) {
 // this file). Raw HTML is off so model output can never inject markup, and soft
 // line breaks are kept as <br> because the model tends to put each sentence on
 // its own line.
-const markdown = window.markdownit({ html: false, breaks: true });
+const markdown = typeof window.markdownit === 'function'
+  ? window.markdownit({ html: false, breaks: true })
+  : null;
 
-// Open links in the system browser rather than navigating the webview away.
-const defaultLinkOpen = markdown.renderer.rules.link_open
-  || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
-markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  tokens[idx].attrSet('target', '_blank');
-  tokens[idx].attrSet('rel', 'noopener noreferrer');
-  return defaultLinkOpen(tokens, idx, options, env, self);
-};
+if (markdown) {
+  // Open links in the system browser rather than navigating the webview away.
+  const defaultLinkOpen = markdown.renderer.rules.link_open
+    || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+  markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrSet('target', '_blank');
+    tokens[idx].attrSet('rel', 'noopener noreferrer');
+    return defaultLinkOpen(tokens, idx, options, env, self);
+  };
+}
 
 function renderMarkdown(text) {
+  if (!markdown) {
+    // The vendored parser failed to load; degrade to escaped plain text rather
+    // than breaking the whole UI.
+    return '<p>' + escapeHtml(String(text)).replace(/\n/g, '<br>') + '</p>';
+  }
   return markdown.render(String(text));
 }
 
 // Reasoning goes into a collapsible block; the rest is the answer. While the
 // answer is still empty the block stays open so thinking streams visibly; once
 // the answer begins it collapses out of the way.
-function renderAssistant(raw, reasoningExpected) {
-  const { reasoning, answer } = splitReasoning(raw, reasoningExpected);
+function assistantHtml(split) {
   let html = '';
-  if (reasoning) {
-    const open = answer ? '' : ' open';
+  if (split.reasoning) {
+    const open = split.answer ? '' : ' open';
     html += '<details class="reasoning"' + open + '><summary>Reasoning</summary>'
-      + '<div class="reasoning-body">' + renderMarkdown(reasoning) + '</div></details>';
+      + '<div class="reasoning-body">' + renderMarkdown(split.reasoning) + '</div></details>';
   }
-  if (answer) html += renderMarkdown(answer);
+  if (split.answer) html += renderMarkdown(split.answer);
   return html;
+}
+
+function renderAssistant(raw, reasoningExpected) {
+  return assistantHtml(splitReasoning(raw, reasoningExpected));
 }
 
 function contentToText(content) {
@@ -161,6 +173,14 @@ function setGenerating(on) {
   syncSendButton();
   $('#stop').disabled = !on;
   $('#gen-indicator').hidden = !on;
+  if (on) setGenLabel('working…');
+}
+
+// The header indicator tracks what the model is doing, so it isn't just a
+// generic "working…" while a long chain of thought streams.
+function setGenLabel(text) {
+  const el = $('#gen-label');
+  if (el) el.textContent = text;
 }
 
 function pendingHtml(label) {
@@ -522,7 +542,9 @@ async function send() {
   // show the Reasoning block straight away so it is visible while the model
   // thinks rather than only after the first token.
   const placeholder = isFirstQuestion ? 'Reading the rulebook…' : 'Thinking…';
-  body.innerHTML = reasoningEnabled()
+  // The first question may still be prefilling the rulebook, which isn't
+  // reasoning, so only show the Reasoning shell when we know it's warm.
+  body.innerHTML = reasoningEnabled() && !isFirstQuestion
     ? pendingReasoningHtml(placeholder)
     : pendingHtml(placeholder);
   let answer = '';
@@ -552,11 +574,13 @@ async function send() {
         const now = performance.now();
         if (now - lastRender > 80) {
           lastRender = now;
+          const expected = reasoningEnabled();
+          const split = splitReasoning(answer, expected);
           // The first few tokens are just the opening delimiter, which renders
           // to nothing; keep the Reasoning placeholder until real text lands.
-          const html = renderAssistant(answer, reasoningEnabled());
-          body.innerHTML = html
-            || (reasoningEnabled() ? pendingReasoningHtml('Thinking…') : '');
+          body.innerHTML = assistantHtml(split)
+            || (expected ? pendingReasoningHtml('Thinking…') : '');
+          setGenLabel(expected && !split.answer ? 'thinking…' : 'writing…');
           scrollMessages();
         }
       } else if (event.type === 'done') {

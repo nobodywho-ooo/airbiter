@@ -153,6 +153,17 @@ def test_toggling_thinking_rebuilds_the_chat(service):
     assert service.engine.chats_created == 2
 
 
+def test_chat_cache_is_keyed_by_context_size(service):
+    game_id = service.store.add_game("A", "a.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+
+    service._get_chat(game_id, 8192, True)
+    service._get_chat(game_id, 16384, True)
+
+    # A changed context window must rebuild the Chat, not reuse the old one.
+    assert service.engine.chats_created == 2
+
+
 def test_delete_game_drops_its_live_chat(service):
     game_id = service.store.add_game("A", "a.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)

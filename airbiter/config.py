@@ -59,6 +59,8 @@ MODELS: dict[str, dict[str, str]] = {
         "mmproj": "bonsai-27b/Bonsai-27B-mmproj-Q8_0.gguf",
     },
     "qwen4-35b-a3b": {
+        # ~42 GB of weights, so this only runs on a much larger machine; it
+        # will OOM on a 24 GB Mac before the context is even allocated.
         "label": "Qwen4-35B-A3B (Q4_K_M)",
         "model": "qwen4/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
         "mmproj": "qwen4/mmproj-Qwen4-35B-A3B-Q8_0.gguf",
