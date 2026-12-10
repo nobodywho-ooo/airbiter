@@ -30,7 +30,9 @@ games (PDFs)  ->  chats  ->  conversation
   underlying KV cache stays warm because the prefix is unchanged.
 - **Inference** — one model is loaded once and shared. Context shifting is
   disabled so the rulebook is never silently evicted. The context window is
-  sized from the rulebook; the app warns you if it cannot fit.
+  sized from the rulebook; the app warns you if it cannot fit. When the model
+  has MTP draft heads, speculative decoding is enabled (see
+  [MTP](#mtp-multi-token-prediction)).
 - **Contexts** — exactly one `Chat` (and therefore one KV cache) is kept alive
   at a time. The `Chat` is keyed by **PDF**, not by conversation, so every chat
   of a book shares the already-prefilled rulebook and switching conversations
@@ -70,7 +72,31 @@ to one of the entries in `MODELS`, or set `AIRBITER_MODEL`:
 AIRBITER_MODEL=bonsai-27b uv run airbiter
 ```
 
-Each entry needs a chat GGUF and a matching `mmproj` vision projector.
+Each entry needs a chat GGUF and a matching `mmproj` vision projector. An
+entry may also set `draft`, a compatible **MTP draft-heads** GGUF (see below).
+
+## MTP (multi-token prediction)
+
+When the selected model ships MTP draft heads, Airbiter turns on speculative
+decoding: the drafter proposes up to `k_max` tokens per step and the main model
+verifies them in a single pass, which speeds up generation for ~5% more VRAM.
+The model's draft acceptance rate is logged at the end of each answer.
+
+Two ways to supply the draft heads:
+
+- **Bundled** — some GGUFs (Qwen3.5/Qwen3.8) embed the MTP layers
+  (`*.nextn_predict_layers`). Point `draft` at the model file itself; nobodywho
+  loads it only once. This is how the default `qwen3.8-27b` entry is set up.
+- **Separate** — the `qwen4-35b-a3b` entry points `draft` at a standalone
+  `mtp-*.gguf`.
+
+A model with no `draft` simply runs without MTP.
+
+| Variable | Meaning |
+| -------- | ------- |
+| `AIRBITER_MTP=0` | disable MTP even when draft heads are present |
+| `AIRBITER_MTP_K_MAX=<int>` | max draft tokens per step (default `3`) |
+| `AIRBITER_MTP_P_MIN=<float>` | min draft-token probability proposed (default `0.0`) |
 
 ## Context budget
 

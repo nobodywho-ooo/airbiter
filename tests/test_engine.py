@@ -73,3 +73,23 @@ def test_resolve_n_ctx_max(monkeypatch):
     monkeypatch.setattr(config, "N_CTX_MAX", 131072)
     # `max` ignores the automatic ceiling and uses the model's full context.
     assert _engine(max_ctx=262144).resolve_n_ctx(0) == 262144
+
+
+def test_mtp_enabled_needs_draft_and_flag(monkeypatch):
+    engine = Engine.__new__(Engine)
+    engine.spec = {"draft": "/models/mtp.gguf"}
+    monkeypatch.setattr(config, "ENABLE_MTP", True)
+    assert engine.mtp_enabled is True
+    monkeypatch.setattr(config, "ENABLE_MTP", False)
+    assert engine.mtp_enabled is False
+
+    engine.spec = {"draft": None}
+    monkeypatch.setattr(config, "ENABLE_MTP", True)
+    assert engine.mtp_enabled is False
+
+
+def test_selected_model_spec_draft(monkeypatch):
+    monkeypatch.setattr(config, "SELECTED_MODEL", "qwen3.8-27b")
+    assert config.selected_model_spec()["draft"].endswith("Qwen3.8-27B-UD-Q2_K_XL.gguf")
+    monkeypatch.setattr(config, "SELECTED_MODEL", "bonsai-27b")
+    assert config.selected_model_spec()["draft"] is None

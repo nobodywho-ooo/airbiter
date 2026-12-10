@@ -32,18 +32,34 @@ MODELS_DIR = Path(os.environ.get("AIRBITER_MODELS_DIR", _default_models_dir()))
 # ---------------------------------------------------------------------------
 # Each entry needs a model GGUF and a matching mmproj (vision projector) file.
 # ``label`` is only used for display. Paths are relative to MODELS_DIR.
+#
+# ``draft`` is optional: a compatible MTP draft-heads GGUF used for
+# multi-token-prediction (speculative) decoding. For models whose GGUF bundles
+# MTP layers (``*.nextn_predict_layers``, e.g. Qwen3.5/Qwen3.8) point it at the
+# model file itself; nobodywho loads it only once. Models without draft heads
+# leave it out and simply run without MTP.
 MODELS: dict[str, dict[str, str]] = {
     "qwen3.8-27b": {
         "label": "Qwen3.8-27B (UD-Q2_K_XL)",
         "model": "qwen3.8-27b/Qwen3.8-27B-UD-Q2_K_XL.gguf",
         "mmproj": "qwen3.8-27b/mmproj-F16.gguf",
+        # Bundles MTP layers (qwen35.nextn_predict_layers).
+        "draft": "qwen3.8-27b/Qwen3.8-27B-UD-Q2_K_XL.gguf",
     },
     "bonsai-27b": {
         # The Ternary-Bonsai-*-Q2_*.gguf quants are not loadable by the
         # llama.cpp build shipped with nobodywho 5.0.0; the Q1 quant works.
+        # No MTP draft heads available.
         "label": "Bonsai-27B (Q1_0)",
         "model": "bonsai-27b/Bonsai-27B-Q1_0.gguf",
         "mmproj": "bonsai-27b/Bonsai-27B-mmproj-Q8_0.gguf",
+    },
+    "qwen4-35b-a3b": {
+        "label": "Qwen4-35B-A3B (Q4_K_M)",
+        "model": "qwen4/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+        "mmproj": "qwen4/mmproj-Qwen4-35B-A3B-Q8_0.gguf",
+        # Separate MTP draft heads (qwen4exp.nextn_predict_layers).
+        "draft": "qwen4/mtp-Qwen4-35B-A3B-Q8_0.gguf",
     },
 }
 
@@ -100,6 +116,18 @@ N_THREADS: int | None = None
 ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
 
 # ---------------------------------------------------------------------------
+# MTP (multi-token prediction) speculative decoding
+# ---------------------------------------------------------------------------
+# When the selected model has draft heads (see ``draft`` above), MTP lets the
+# model propose several tokens per step and verify them in one pass, speeding
+# up generation at the cost of ~5% more VRAM. Disable with AIRBITER_MTP=0.
+ENABLE_MTP: bool = os.environ.get("AIRBITER_MTP", "1") == "1"
+# Max draft tokens proposed per speculative step (llama.cpp n_max).
+MTP_K_MAX: int = int(os.environ.get("AIRBITER_MTP_K_MAX", "3"))
+# Minimum draft-token probability the drafter will propose (llama.cpp p_min).
+MTP_P_MIN: float = float(os.environ.get("AIRBITER_MTP_P_MIN", "0.0"))
+
+# ---------------------------------------------------------------------------
 # Rulebook image preprocessing
 # ---------------------------------------------------------------------------
 # Images are downscaled so their longest side is at most MAX_IMAGE_DIM.
@@ -129,7 +157,7 @@ def game_dir(game_id: int) -> Path:
     return path
 
 
-def selected_model_spec() -> dict[str, str]:
+def selected_model_spec() -> dict[str, str | None]:
     try:
         spec = MODELS[SELECTED_MODEL]
     except KeyError:
@@ -137,9 +165,11 @@ def selected_model_spec() -> dict[str, str]:
             f"Unknown AIRBITER_MODEL={SELECTED_MODEL!r}. "
             f"Known models: {', '.join(MODELS)}"
         ) from None
+    draft = spec.get("draft")
     return {
         "key": SELECTED_MODEL,
         "label": spec["label"],
         "model": str(MODELS_DIR / spec["model"]),
         "mmproj": str(MODELS_DIR / spec["mmproj"]),
+        "draft": str(MODELS_DIR / draft) if draft else None,
     }

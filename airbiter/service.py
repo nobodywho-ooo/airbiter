@@ -82,6 +82,7 @@ class Service:
             "max_ctx": model.max_ctx if model is not None else None,
             "ocr": has_ocr(),
             "reasoning": config.ENABLE_REASONING,
+            "mtp": self.engine.mtp_enabled,
             "default_ctx_max": config.N_CTX_MAX,
         }
 
@@ -254,11 +255,19 @@ class Service:
                 used, size = stats.context_used, stats.context_size
             except Exception:
                 pass
+            mtp_rate = None
+            try:
+                mtp_rate = chat.mtp_acceptance_rate()
+            except Exception:
+                pass
+            if mtp_rate is not None:
+                log.debug("MTP draft acceptance rate: %.1f%%", mtp_rate * 100)
             yield {
                 "type": "done",
                 "text": answer,
                 "context_used": used,
                 "context_size": size,
+                "mtp_acceptance_rate": mtp_rate,
             }
         finally:
             self._generation_lock.release()

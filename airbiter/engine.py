@@ -78,13 +78,24 @@ class Engine:
     def label(self) -> str:
         return self.spec["label"]
 
+    @property
+    def mtp_enabled(self) -> bool:
+        """Whether MTP speculative decoding is available and switched on."""
+        return config.ENABLE_MTP and self.spec.get("draft") is not None
+
     def load(self) -> "Engine":
         from nobodywho import Model
 
-        log.info("Loading model: %s", self.spec["model"])
+        draft = self.spec.get("draft") if config.ENABLE_MTP else None
+        log.info(
+            "Loading model: %s%s",
+            self.spec["model"],
+            f" (MTP draft: {draft})" if draft else "",
+        )
         self.model = Model(
             self.spec["model"],
             projection_model_path=self.spec["mmproj"],
+            draft_model_path=draft,
             use_gpu_if_available=True,
         )
         return self
@@ -110,16 +121,20 @@ class Engine:
         return min(n_ctx, cap)
 
     def new_chat(self, system_prompt: str = SYSTEM_PROMPT, n_ctx: int | None = None):
-        from nobodywho import Chat, ContextShiftOptions
+        from nobodywho import Chat, ContextShiftOptions, MtpConfig
 
         if n_ctx is None:
             n_ctx = self.resolve_n_ctx(0)
         variables = {"enable_thinking": True} if config.ENABLE_REASONING else {}
+        mtp = None
+        if self.mtp_enabled:
+            mtp = MtpConfig(k_max=config.MTP_K_MAX, p_min=config.MTP_P_MIN)
         return Chat(
             self.model,
             n_ctx=n_ctx,
             system_prompt=system_prompt,
             template_variables=variables,
+            mtp=mtp,
             # Never silently evict the rulebook to make room.
             context_shift=ContextShiftOptions(enabled=False),
             n_threads=config.N_THREADS,
