@@ -49,7 +49,11 @@ MODELS: dict[str, dict[str, str]] = {
     "bonsai-27b": {
         # The Ternary-Bonsai-*-Q2_*.gguf quants are not loadable by the
         # llama.cpp build shipped with nobodywho 5.0.0; the Q1 quant works.
-        # No MTP draft heads available.
+        # No bundled MTP layers, so no ``draft``. Bonsai-27B-dspark-Q4_1.gguf
+        # is a separate DFlash/DSpark draft model, not MTP draft heads, and the
+        # pinned llama.cpp (arch "dflash") does not even recognise its
+        # "dspark" architecture. nobodywho only exposes MTP speculative
+        # decoding, so the dspark file cannot be used here.
         "label": "Bonsai-27B (Q1_0)",
         "model": "bonsai-27b/Bonsai-27B-Q1_0.gguf",
         "mmproj": "bonsai-27b/Bonsai-27B-mmproj-Q8_0.gguf",

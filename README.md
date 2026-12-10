@@ -92,6 +92,12 @@ Two ways to supply the draft heads:
 
 A model with no `draft` simply runs without MTP.
 
+Note: `bonsai-27b` ships a `Bonsai-27B-dspark-Q4_1.gguf`, but that is a
+DFlash/**DSpark** draft model — a different speculative mechanism that
+nobodywho does not expose (and whose `dspark` architecture the pinned llama.cpp
+does not recognise). It is therefore not used; MTP only covers nextn draft
+heads.
+
 | Variable | Meaning |
 | -------- | ------- |
 | `AIRBITER_MTP=0` | disable MTP even when draft heads are present |
