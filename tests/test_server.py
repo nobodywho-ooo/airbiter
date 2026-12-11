@@ -80,6 +80,9 @@ class _FakeService:
     def stop(self, chat_id):
         self.stopped.append(chat_id)
 
+    def unload(self):
+        self.unloaded = True
+
     def open_game(
         self,
         game_id,
@@ -221,6 +224,12 @@ def test_open_game_route_allows_system_prompt(server_url):
     assert payload["images"] is False
     assert payload["rulebook_in_system"] is True
     assert payload["n_ctx"] == "65536"
+
+
+def test_unload_route(server_url):
+    status, body = _post(server_url + "/api/unload")
+    assert status == 200
+    assert json.loads(body) == {"ok": True}
 
 
 def test_client_log_endpoint(server_url):

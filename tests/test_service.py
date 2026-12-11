@@ -340,6 +340,25 @@ def test_context_key_covers_the_context_window(service):
     assert service._context_key(1, 8192, settings) == service._context_key(1, 8192, settings)
 
 
+def test_unload_releases_the_model_and_chat(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    service._get_chat(
+        game_id, 8192, {"thinking": True, "images": True, "rulebook_in_system": False}
+    )
+    assert service._chat is not None
+
+    service.unload()
+
+    assert service._chat is None
+    assert service._chat_key is None
+    assert service._warm_key is None
+    assert service._model_ready is False
+    assert service._model_key is None
+    assert service.engine.model is None
+    assert service.status()["ready"] is False
+
+
 def test_ask_before_model_ready(service):
     service._model_ready = False
     assert list(service.ask(1, "hi")) == [

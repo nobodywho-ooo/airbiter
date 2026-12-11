@@ -295,6 +295,7 @@ async function refreshStatus() {
     state.status = null;
   }
   renderStatus();
+  syncSendButton();
   return Boolean(state.status && (state.status.ready || state.status.error));
 }
 
@@ -380,6 +381,10 @@ async function showLibrary() {
   $('#chat-view').hidden = true;
   $('#library-view').hidden = false;
   updateContext(null, null);
+  // Release the model and context now that no rulebook is open.
+  try {
+    await fetch('/api/unload', { method: 'POST' });
+  } catch (_) { /* ignore */ }
   await loadGames();
 }
 

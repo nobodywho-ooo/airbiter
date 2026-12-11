@@ -573,6 +573,22 @@ class Service:
             except Exception:
                 pass
 
+    def unload(self) -> None:
+        """Release the model and context (e.g. when returning to the library)."""
+        with self._prepare_lock:
+            self._prepare_seq += 1  # supersede any in-flight prepare
+            self._prepare = {"game_id": None, "state": "idle", "message": ""}
+        self._drop_chat()
+        with self._model_lock:
+            self._model_ready = False
+            self._model_loading = False
+            self._model_error = None
+            self._model_key = None
+            self._model_mtp = False
+            self._loading_label = None
+            self.engine.model = None
+        gc.collect()
+
     def close(self) -> None:
         """Release the model and chats before the interpreter exits.
 
