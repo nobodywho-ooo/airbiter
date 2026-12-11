@@ -1,15 +1,10 @@
-# Airbiter
+# AIrbiter
 
-A desktop app for asking questions about board game rules. You give it a PDF
-rulebook; it extracts the text (OCR where needed) and the figures, injects the
-**entire** rulebook into the context of a local LLM, and then you chat about the
-rules. No RAG, no retrieval — the model always sees the whole book.
+Unsure about the rules to a board game? Let a local LLM be the arbiter.
 
-Built with [NobodyWho](https://nobodywho.ooo/) for local inference. The interface
-is plain HTML/CSS/JS rendered in the **system webview** (WKWebView on macOS) via
-[pywebview], backed by a small local HTTP server.
+Built with [NobodyWho](https://nobodywho.ooo/) for local inference.
 
-[pywebview]: https://pywebview.flowrl.com/
+Super vibed, the below is whatever the agent conjured up.
 
 ## How it works
 
@@ -130,7 +125,7 @@ decoding: the drafter proposes up to `k_max` tokens per step and the main model
 verifies them in a single pass. The model's draft acceptance rate is logged at
 the end of each answer.
 
-**MTP is off by default.** nobodywho creates the draft context with the *same*
+**MTP is off by default.** nobodywho creates the draft context with the _same_
 `n_ctx` as the target, so enabling it roughly **doubles the KV cache** (the
 "~5% VRAM" figure only counts the draft weights). On a large auto-sized
 rulebook context that readily runs the GPU out of memory, after which the Metal
@@ -217,9 +212,9 @@ the answer begins (you can reopen it whenever you like). The model's reasoning
 text is rendered as Markdown too.
 
 Two delimiter families are recognised: the Qwen-style think tags, and the
-Gemma-4 *thought channel* (its opening marker is the channel tag followed by
+Gemma-4 _thought channel_ (its opening marker is the channel tag followed by
 `thought`, and it closes with the reversed channel tag). Many chat templates
-bake the *opening* delimiter into the prompt, so the token stream only ever
+bake the _opening_ delimiter into the prompt, so the token stream only ever
 contains the **closing** one. `splitReasoning()` therefore handles three
 shapes — an explicit opening delimiter, a bare closing delimiter, and
 (mid-stream, before any delimiter has arrived) an implicit reasoning channel
@@ -233,11 +228,11 @@ reasoning block.
 **Let the model think** in a rulebook's settings turns the reasoning channel on
 or off (the default comes from `ENABLE_REASONING` in `airbiter/config.py`).
 Because `enable_thinking` rewrites the prompt — for the Qwen and Gemma-4
-templates it changes the *system* region — the choice is applied when the
+templates it changes the _system_ region — the choice is applied when the
 rulebook is (re)loaded, which re-prefills the whole book. Use it when a reply is
 dominated by a long chain of thought, or to save the tokens/time it costs.
 
-Turning thinking *down* rather than off isn't wired up: the Qwen template has a
+Turning thinking _down_ rather than off isn't wired up: the Qwen template has a
 `reasoning_effort` setting (`xhigh`/`high`/`medium`/`low`), but nobodywho's
 `template_variables` only accepts booleans, so it can't be passed.
 
