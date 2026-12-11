@@ -56,18 +56,44 @@ def visible_parts(parts: list[dict[str, Any]] | None, images: bool = True) -> li
     return [part for part in parts if part.get("type") == "text"]
 
 
+def rulebook_text(parts: list[dict[str, Any]] | None) -> str:
+    """The rulebook's plain text, for when it goes into the system prompt."""
+    chunks = [
+        part.get("text", "")
+        for part in (parts or [])
+        if part.get("type") == "text"
+    ]
+    text = "\n\n".join(chunk for chunk in chunks if chunk)
+    return text or NO_RULEBOOK
+
+
 def build_history(
     system_prompt: str,
     rulebook_parts: list[dict[str, Any]] | None,
     messages: list[dict[str, Any]],
+    rulebook_in_system: bool = False,
 ) -> list[dict[str, Any]]:
-    """Assemble the full conversation passed to ``Chat.complete``."""
-    content = rulebook_parts or [{"type": "text", "text": NO_RULEBOOK}]
-    history: list[dict[str, Any]] = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": content},
-        {"role": "assistant", "content": RULEBOOK_ACK},
-    ]
+    """Assemble the full conversation passed to ``Chat.complete``.
+
+    By default the rulebook is the first user message: media is not allowed in a
+    system message, and keeping the book out of the system region makes it easy
+    to swap. When the rulebook is text-only it can instead be folded into the
+    system prompt, which frees the first user turn.
+    """
+    if rulebook_in_system:
+        history: list[dict[str, Any]] = [
+            {
+                "role": "system",
+                "content": f"{system_prompt}\n\n{rulebook_text(rulebook_parts)}",
+            }
+        ]
+    else:
+        content = rulebook_parts or [{"type": "text", "text": NO_RULEBOOK}]
+        history = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": content},
+            {"role": "assistant", "content": RULEBOOK_ACK},
+        ]
     for message in messages:
         history.append({"role": message["role"], "content": message["content"]})
     return history

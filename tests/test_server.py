@@ -85,11 +85,13 @@ class _FakeService:
         self.thinking = bool(value)
         return self.thinking
 
-    def open_game(self, game_id, model=None, mtp=None, images=None):
+    def open_game(self, game_id, model=None, mtp=None, images=None, rulebook_in_system=None):
+        images = True if images is None else bool(images)
         return {
             "model": model or "qwen3.8-27b",
             "mtp": bool(mtp),
-            "images": True if images is None else bool(images),
+            "images": images,
+            "rulebook_in_system": bool(rulebook_in_system) and not images,
         }
 
 
@@ -187,7 +189,24 @@ def test_open_game_route(server_url):
         json.dumps({"model": "gemma-4-12b", "mtp": False, "images": True}).encode(),
     )
     assert status == 200
-    assert json.loads(body) == {"ok": True, "model": "gemma-4-12b", "mtp": False, "images": True}
+    payload = json.loads(body)
+    assert payload["ok"] is True
+    assert payload["model"] == "gemma-4-12b"
+    assert payload["images"] is True
+    assert payload["rulebook_in_system"] is False
+
+
+def test_open_game_route_allows_system_prompt(server_url):
+    status, body = _post(
+        server_url + "/api/games/1/open",
+        json.dumps(
+            {"model": "qwen3.8-27b", "mtp": False, "images": False, "rulebook_in_system": True}
+        ).encode(),
+    )
+    assert status == 200
+    payload = json.loads(body)
+    assert payload["images"] is False
+    assert payload["rulebook_in_system"] is True
 
 
 def test_thinking_toggle_route(server_url):

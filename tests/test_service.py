@@ -174,8 +174,8 @@ def test_chat_cache_is_keyed_by_context_size(service):
     game_id = service.store.add_game("A", "a.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
 
-    service._get_chat(game_id, 8192, True, True)
-    service._get_chat(game_id, 16384, True, True)
+    service._get_chat(game_id, 8192, True, True, False)
+    service._get_chat(game_id, 16384, True, True, False)
 
     # A changed context window must rebuild the Chat, not reuse the old one.
     assert service.engine.chats_created == 2
@@ -222,12 +222,24 @@ def test_open_game_saves_settings_and_prepares(service):
     game_id = service.store.add_game("Fake", "fake.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
 
-    settings = service.open_game(game_id, model=config.SELECTED_MODEL, mtp=False, images=False)
-    assert settings == {"model": config.SELECTED_MODEL, "mtp": False, "images": False}
+    settings = service.open_game(
+        game_id,
+        model=config.SELECTED_MODEL,
+        mtp=False,
+        images=False,
+        rulebook_in_system=True,
+    )
+    assert settings == {
+        "model": config.SELECTED_MODEL,
+        "mtp": False,
+        "images": False,
+        "rulebook_in_system": True,
+    }
 
     game = service.store.get_game(game_id)
     assert game["model_key"] == config.SELECTED_MODEL
     assert game["images"] == 0
+    assert game["rulebook_in_system"] == 1
 
     for _ in range(200):
         if service.status()["prepare"]["state"] in ("ready", "error"):
@@ -236,12 +248,34 @@ def test_open_game_saves_settings_and_prepares(service):
     assert service.status()["prepare"]["state"] == "ready"
 
 
+def test_open_game_forces_rulebook_out_of_system_with_images(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    # Figures cannot live in a system prompt, so images win.
+    settings = service.open_game(
+        game_id, model=config.SELECTED_MODEL, images=True, rulebook_in_system=True
+    )
+    assert settings["images"] is True
+    assert settings["rulebook_in_system"] is False
+
+
 def test_open_game_forces_mtp_off_without_draft(service):
     game_id = service.store.add_game("Fake", "fake.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
     # bonsai-27b has no draft heads, so MTP cannot be enabled for it.
     settings = service.open_game(game_id, model="bonsai-27b", mtp=True, images=True)
     assert settings["mtp"] is False
+
+
+def test_settings_default_rulebook_out_of_system(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    assert service.game_settings(game_id) == {
+        "model": config.SELECTED_MODEL,
+        "mtp": False,
+        "images": True,
+        "rulebook_in_system": False,
+    }
 
 
 def test_explain_error_translates_oom():

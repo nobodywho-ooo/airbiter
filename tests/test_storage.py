@@ -32,6 +32,20 @@ def test_game_chat_message_roundtrip(store):
     assert [c["id"] for c in store.list_chats(game_id)] == [chat_id]
 
 
+def test_game_settings_defaults_and_update(store):
+    game_id = store.add_game("X", "/tmp/x.pdf")
+    game = store.get_game(game_id)
+    assert game["images"] == 1
+    assert game["mtp"] == 0
+    assert game["rulebook_in_system"] == 0
+
+    store.update_game(game_id, images=0, mtp=1, rulebook_in_system=1)
+    game = store.get_game(game_id)
+    assert game["images"] == 0
+    assert game["mtp"] == 1
+    assert game["rulebook_in_system"] == 1
+
+
 def test_delete_game_cascades_to_chats(store):
     game_id = store.add_game("X", "/tmp/x.pdf")
     chat_id = store.add_chat(game_id)

@@ -164,6 +164,7 @@ class Handler(BaseHTTPRequestHandler):
                     model=payload.get("model"),
                     mtp=payload.get("mtp"),
                     images=payload.get("images"),
+                    rulebook_in_system=payload.get("rulebook_in_system"),
                 )
             except ValueError as exc:
                 return self._error(str(exc))

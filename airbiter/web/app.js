@@ -423,6 +423,15 @@ function updateMtpAvailability() {
   if (!hasDraft) mtp.checked = false;
 }
 
+// A system prompt cannot hold figures, so the rulebook only fits there when
+// images are turned off.
+function updateSystemPromptAvailability() {
+  const images = $('#settings-images').checked;
+  const system = $('#settings-system');
+  system.disabled = images;
+  if (images) system.checked = false;
+}
+
 // Opening a card shows its preferences. The context is only loaded once the
 // user confirms with "Open rulebook".
 async function openSettings(id) {
@@ -434,7 +443,9 @@ async function openSettings(id) {
   populateModels(game.model_key);
   $('#settings-mtp').checked = Boolean(game.mtp);
   $('#settings-images').checked = game.images == null ? true : Boolean(game.images);
+  $('#settings-system').checked = Boolean(game.rulebook_in_system);
   updateMtpAvailability();
+  updateSystemPromptAvailability();
   $('#settings-status').textContent = '';
   $('#settings-modal').hidden = false;
 }
@@ -445,11 +456,12 @@ async function confirmSettings() {
   const model = $('#settings-model').value;
   const mtp = $('#settings-mtp').checked;
   const images = $('#settings-images').checked;
+  const inSystem = $('#settings-system').checked && !images;
   try {
     await api('/api/games/' + id + '/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, mtp, images }),
+      body: JSON.stringify({ model, mtp, images, rulebook_in_system: inSystem }),
     });
   } catch (err) {
     logError('Could not open rulebook: ' + err.message);
@@ -457,7 +469,12 @@ async function confirmSettings() {
     return;
   }
   const game = state.games.find((g) => g.id === id);
-  if (game) { game.model_key = model; game.mtp = mtp ? 1 : 0; game.images = images ? 1 : 0; }
+  if (game) {
+    game.model_key = model;
+    game.mtp = mtp ? 1 : 0;
+    game.images = images ? 1 : 0;
+    game.rulebook_in_system = inSystem ? 1 : 0;
+  }
   state.settingsGameId = null;
   $('#settings-modal').hidden = true;
   await refreshStatus();
@@ -767,6 +784,7 @@ function init() {
   $('#back-to-library').addEventListener('click', showLibrary);
   $('#delete-game').addEventListener('click', () => deleteGame(state.activeGameId));
   $('#settings-model').addEventListener('change', updateMtpAvailability);
+  $('#settings-images').addEventListener('change', updateSystemPromptAvailability);
   $('#settings-ok').addEventListener('click', confirmSettings);
   $('#settings-cancel').addEventListener('click', cancelSettings);
   $('#settings-modal').addEventListener('click', (event) => {

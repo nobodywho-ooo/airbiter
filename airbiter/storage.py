@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS games (
     model_key    TEXT,
     mtp          INTEGER NOT NULL DEFAULT 0,
     images       INTEGER NOT NULL DEFAULT 1,
+    rulebook_in_system INTEGER NOT NULL DEFAULT 0,
     content      TEXT
 );
 CREATE TABLE IF NOT EXISTS chats (
@@ -73,6 +74,7 @@ _GAME_COLUMNS = {
     "model_key",
     "mtp",
     "images",
+    "rulebook_in_system",
     "content",
 }
 
@@ -83,6 +85,7 @@ _MIGRATIONS = {
     "model_key": "TEXT",
     "mtp": "INTEGER NOT NULL DEFAULT 0",
     "images": "INTEGER NOT NULL DEFAULT 1",
+    "rulebook_in_system": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -158,7 +161,7 @@ class Store:
             rows = self._conn.execute(
                 "SELECT id, name, status, error, page_count, char_count, "
                 "token_count, text_token_count, image_count, ocr_pages, "
-                "model_key, mtp, images, created_at "
+                "model_key, mtp, images, rulebook_in_system, created_at "
                 "FROM games ORDER BY id DESC"
             ).fetchall()
         return [_row_to_dict(row) for row in rows]

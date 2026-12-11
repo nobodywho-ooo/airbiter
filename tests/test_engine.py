@@ -45,6 +45,22 @@ def test_build_history_without_rulebook():
     assert history[1]["content"][0]["text"].startswith("[No rulebook")
 
 
+def test_build_history_rulebook_in_system():
+    history = build_history(
+        "sys",
+        [{"type": "text", "text": "book"}, {"type": "image", "path": "x.png"}],
+        [{"role": "user", "content": "why?"}],
+        rulebook_in_system=True,
+    )
+    # No separate rulebook user turn (or its acknowledgement): the text is
+    # folded into the system message and only the conversation follows.
+    assert [m["role"] for m in history] == ["system", "user"]
+    assert history[0]["content"].startswith("sys")
+    assert "book" in history[0]["content"]
+    assert "x.png" not in history[0]["content"]
+    assert history[-1]["content"] == "why?"
+
+
 def test_round_up():
     assert _round_up(168536, 4096) == 172032
     assert _round_up(4096, 4096) == 4096

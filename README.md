@@ -102,6 +102,11 @@ book's saved choices:
   [MTP](#mtp-multi-token-prediction).
 - **Include figures and diagrams** — when off, the images extracted from the PDF
   are left out of the context. The window is then sized from the text alone.
+- **Put the rulebook in the system prompt** — folds the rulebook text into the
+  system message instead of the first user turn (dropping the separate "here is
+  the rulebook" exchange). Because a system message cannot hold media, this is
+  only available when figures are off; turning figures back on unchecks and
+  disables it.
 
 The settings are stored per rulebook. Confirming with **Open rulebook** saves
 your choices, starts loading the context — loading the model if needed, then
