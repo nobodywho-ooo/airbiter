@@ -1,7 +1,9 @@
 """Central configuration.
 
-Model selection is intentionally a code constant: edit ``SELECTED_MODEL`` (or set
-``AIRBITER_MODEL`` in the environment) to change which GGUF is loaded.
+Model selection is intentionally a code constant: edit ``SELECTED_MODEL`` to
+change which GGUF is loaded by default. Each rulebook can pick its own model and
+other options from the settings dialog; the only environment variables are
+``AIRBITER_LOG_LEVEL`` and ``AIRBITER_DATA_DIR``.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ def _default_models_dir() -> Path:
     return _REPO_ROOT.parent / "models"
 
 
-MODELS_DIR = Path(os.environ.get("AIRBITER_MODELS_DIR", _default_models_dir()))
+MODELS_DIR = _default_models_dir()
 
 # ---------------------------------------------------------------------------
 # Model selection
@@ -88,7 +90,7 @@ MODELS: dict[str, dict[str, str]] = {
     },
 }
 
-SELECTED_MODEL: str = os.environ.get("AIRBITER_MODEL", "qwen3.8-27b")
+SELECTED_MODEL: str = "qwen3.8-27b"
 
 # ---------------------------------------------------------------------------
 # Context / inference
@@ -100,47 +102,48 @@ SELECTED_MODEL: str = os.environ.get("AIRBITER_MODEL", "qwen3.8-27b")
 #
 # By default each chat is sized automatically from its rulebook:
 #   rulebook tokens + CONVERSATION_BUDGET + RESERVED_FOR_REPLY, rounded up,
-#   clamped to [N_CTX_MIN, min(model.max_ctx, N_CTX_MAX)].
-# Set AIRBITER_N_CTX to an integer for a fixed window, or to `max` to always
-# use the model's full trained context (can be very memory hungry).
-def _parse_n_ctx_env() -> int | str | None:
-    raw = os.environ.get("AIRBITER_N_CTX")
-    if raw is None or raw.strip().lower() in ("", "auto"):
-        return None
-    if raw.strip().lower() == "max":
-        return "max"
-    try:
-        return int(raw)
-    except ValueError:
-        raise SystemExit(
-            f"AIRBITER_N_CTX must be an integer, 'auto' or 'max' (got {raw!r})"
-        ) from None
-
-
-N_CTX_OVERRIDE: int | str | None = _parse_n_ctx_env()
+#   clamped to [N_CTX_MIN, model.max_ctx].
+# Each rulebook can override this in its settings: "auto" (the default), "max"
+# for the model's full trained context, or a fixed token count.
 N_CTX_MIN: int = 8192
-# Optional ceiling on the automatically chosen window (unset by default, so
-# auto-sizing can reach the model's maximum). Set AIRBITER_N_CTX_MAX to cap it.
-DEFAULT_N_CTX_MAX: int | None = None
-N_CTX_MAX: int | None = (
-    int(os.environ["AIRBITER_N_CTX_MAX"])
-    if "AIRBITER_N_CTX_MAX" in os.environ
-    else DEFAULT_N_CTX_MAX
-)
 # Room left for the conversation itself and for the model's reply (including
 # reasoning).
 CONVERSATION_BUDGET: int = 8192
 RESERVED_FOR_REPLY: int = 4096
+
+
+def normalize_n_ctx(value: Any) -> str:
+    """Canonicalise a context-window setting to ``auto``, ``max`` or a count."""
+    if value is None:
+        return "auto"
+    if isinstance(value, bool):
+        raise ValueError("Context window must be 'auto', 'max', or a token count.")
+    if isinstance(value, int):
+        count = value
+    else:
+        text = str(value).strip().lower()
+        if text in ("", "auto"):
+            return "auto"
+        if text == "max":
+            return "max"
+        try:
+            count = int(text)
+        except ValueError:
+            raise ValueError(
+                "Context window must be 'auto', 'max', or a token count."
+            ) from None
+    if count < N_CTX_MIN:
+        raise ValueError(f"Context window must be at least {N_CTX_MIN} tokens.")
+    return str(count)
 
 # Exactly one Chat (and therefore one KV cache) is kept alive at a time: a
 # Chat is sized for a whole rulebook, so a second live context is what runs the
 # machine out of RAM. Chats of the same PDF still share the prefilled rulebook.
 N_THREADS: int | None = None
 
-# Default for the model's explicit reasoning (thinking) channel where
-# supported. This is only the startup default: the UI toggle can turn thinking
-# on or off at runtime (see Service.set_thinking).
-ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
+# Startup default for the model's explicit reasoning (thinking) channel where
+# supported. The Think toggle in the composer switches it at runtime.
+ENABLE_REASONING: bool = True
 
 # ---------------------------------------------------------------------------
 # MTP (multi-token prediction) speculative decoding
@@ -149,13 +152,13 @@ ENABLE_REASONING: bool = os.environ.get("AIRBITER_REASONING", "1") == "1"
 # model propose several tokens per step and verify them in one pass. It is OFF
 # by default: nobodywho sizes the draft context like the target's, so MTP
 # roughly doubles the KV cache (not the "~5% VRAM" of the draft weights alone)
-# and readily runs a large rulebook out of GPU memory. Enable with AIRBITER_MTP=1
-# on machines that can spare it.
-ENABLE_MTP: bool = os.environ.get("AIRBITER_MTP", "0") == "1"
+# and readily runs a large rulebook out of GPU memory. It is a per-rulebook
+# setting (the MTP checkbox in the settings dialog).
+ENABLE_MTP: bool = False
 # Max draft tokens proposed per speculative step (llama.cpp n_max).
-MTP_K_MAX: int = int(os.environ.get("AIRBITER_MTP_K_MAX", "3"))
+MTP_K_MAX: int = 3
 # Minimum draft-token probability the drafter will propose (llama.cpp p_min).
-MTP_P_MIN: float = float(os.environ.get("AIRBITER_MTP_P_MIN", "0.0"))
+MTP_P_MIN: float = 0.0
 
 # ---------------------------------------------------------------------------
 # Rulebook image preprocessing

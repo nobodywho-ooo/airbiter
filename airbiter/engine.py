@@ -152,25 +152,24 @@ class Engine:
         self._mtp = bool(draft)
         return self
 
-    def resolve_n_ctx(self, rulebook_tokens: int = 0) -> int:
+    def resolve_n_ctx(self, rulebook_tokens: int = 0, n_ctx: str | int = "auto") -> int:
         """Choose a context window for a chat with this rulebook.
 
-        Follows ``AIRBITER_N_CTX`` when set (an integer, or ``max`` for the
-        model's full trained context); otherwise sizes from the rulebook and
-        clamps to ``[N_CTX_MIN, min(model.max_ctx, N_CTX_MAX)]``.
+        ``n_ctx`` is the per-rulebook setting: ``"auto"`` (the default) sizes
+        from the rulebook, ``"max"`` uses the model's full trained context, and
+        a token count is used as a fixed window, clamped to
+        ``[N_CTX_MIN, model.max_ctx]``.
         """
-        override = config.N_CTX_OVERRIDE
-        if isinstance(override, int):
-            return max(config.N_CTX_MIN, override)
-
+        setting = config.normalize_n_ctx(n_ctx)
         max_ctx = self.model.max_ctx
-        if override == "max":
+        if setting == "max":
             return max_ctx
+        if setting != "auto":
+            return min(max(int(setting), config.N_CTX_MIN), max_ctx)
 
-        cap = max_ctx if config.N_CTX_MAX is None else min(max_ctx, config.N_CTX_MAX)
         needed = rulebook_tokens + config.CONVERSATION_BUDGET + config.RESERVED_FOR_REPLY
         n_ctx = _round_up(max(needed, config.N_CTX_MIN), 4096)
-        return min(n_ctx, cap)
+        return min(n_ctx, max_ctx)
 
     def new_chat(
         self,

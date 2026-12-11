@@ -41,8 +41,8 @@ _MTP_MARKERS = (
 )
 
 _OOM_HINT = (
-    "Try a smaller model (AIRBITER_MODEL=gemma-4-12b), a larger machine, or a "
-    "smaller rulebook."
+    "Try a smaller model for this rulebook (e.g. gemma-4-12b), a larger "
+    "machine, or a smaller rulebook."
 )
 
 
@@ -57,9 +57,9 @@ def explain_error(exc: Exception) -> str:
         return (
             "The model ran out of memory during MTP speculative decoding. MTP "
             "sizes its draft context like the target's, so it roughly doubles "
-            "the KV cache; disable it with AIRBITER_MTP=0 (it is off by "
-            f"default). {_OOM_HINT} The GPU backend may be left in a broken "
-            "state — restart Airbiter if later answers keep failing. "
+            "the KV cache; turn MTP off in this rulebook's settings. "
+            f"{_OOM_HINT} The GPU backend may be left in a broken state — "
+            "restart Airbiter if later answers keep failing. "
             f"Details: {first_line}"
         )
     return (
@@ -135,15 +135,14 @@ class Service:
             "mtp": self._model_mtp,
             "models": config.model_catalog(),
             "prepare": dict(self._prepare),
-            "default_ctx_max": config.N_CTX_MAX,
         }
 
     @property
     def model_ready(self) -> bool:
         return self._model_ready
 
-    def resolve_n_ctx(self, rulebook_tokens: int) -> int:
-        return self.engine.resolve_n_ctx(rulebook_tokens)
+    def resolve_n_ctx(self, rulebook_tokens: int, n_ctx: str | int = "auto") -> int:
+        return self.engine.resolve_n_ctx(rulebook_tokens, n_ctx)
 
     # ------------------------------------------------------------------ games
     def list_games(self) -> list[dict[str, Any]]:
@@ -213,12 +212,17 @@ class Service:
         has_draft = bool(config.MODELS[model].get("draft"))
         raw_images = game.get("images")
         images = True if raw_images is None else bool(raw_images)
+        try:
+            n_ctx = config.normalize_n_ctx(game.get("n_ctx"))
+        except ValueError:
+            n_ctx = "auto"
         return {
             "model": model,
             "mtp": bool(game.get("mtp")) and has_draft,
             "images": images,
             # A system prompt cannot hold media, so this needs figures off.
             "rulebook_in_system": bool(game.get("rulebook_in_system")) and not images,
+            "n_ctx": n_ctx,
         }
 
     def game_settings(self, game_id: int) -> dict[str, Any] | None:
@@ -232,6 +236,7 @@ class Service:
         mtp: bool | None = None,
         images: bool | None = None,
         rulebook_in_system: bool | None = None,
+        n_ctx: str | int | None = None,
     ) -> dict[str, Any]:
         """Save the selected preferences and start preparing the context.
 
@@ -256,24 +261,33 @@ class Service:
         )
         if images:
             in_system = False  # the system prompt cannot hold figures
+        n_ctx = config.normalize_n_ctx(saved["n_ctx"] if n_ctx is None else n_ctx)
         self.store.update_game(
             game_id,
             model_key=model,
             mtp=int(mtp),
             images=int(images),
             rulebook_in_system=int(in_system),
+            n_ctx=n_ctx,
         )
-        self._start_prepare(game_id, model, mtp, images, in_system)
+        self._start_prepare(game_id, model, mtp, images, in_system, n_ctx)
         return {
             "model": model,
             "mtp": mtp,
             "images": images,
             "rulebook_in_system": in_system,
+            "n_ctx": n_ctx,
         }
 
     # ------------------------------------------------------ context preparation
     def _start_prepare(
-        self, game_id: int, model: str, mtp: bool, images: bool, rulebook_in_system: bool
+        self,
+        game_id: int,
+        model: str,
+        mtp: bool,
+        images: bool,
+        rulebook_in_system: bool,
+        n_ctx: str,
     ) -> None:
         with self._prepare_lock:
             self._prepare_seq += 1
@@ -285,7 +299,7 @@ class Service:
             }
         threading.Thread(
             target=self._prepare_worker,
-            args=(seq, game_id, model, mtp, images, rulebook_in_system),
+            args=(seq, game_id, model, mtp, images, rulebook_in_system, n_ctx),
             daemon=True,
             name="airbiter-prepare",
         ).start()
@@ -304,6 +318,7 @@ class Service:
         mtp: bool,
         images: bool,
         rulebook_in_system: bool,
+        n_ctx: str,
     ) -> None:
         try:
             self._ensure_model(model, mtp)
@@ -312,7 +327,7 @@ class Service:
             if game is None:
                 self._set_prepare(seq, game_id, "error", "Unknown rulebook.")
                 return
-            n_ctx = self.engine.resolve_n_ctx(self._token_count_for(game, images))
+            n_ctx = self.engine.resolve_n_ctx(self._token_count_for(game, images), n_ctx)
             chat = self._get_chat(
                 game_id, n_ctx, self._thinking, images, rulebook_in_system
             )
@@ -501,7 +516,9 @@ class Service:
                 yield {"type": "error", "message": explain_error(exc)}
                 return
 
-            n_ctx = self.engine.resolve_n_ctx(self._token_count_for(game, settings["images"]))
+            n_ctx = self.engine.resolve_n_ctx(
+                self._token_count_for(game, settings["images"]), settings["n_ctx"]
+            )
             try:
                 chat = self._get_chat(
                     game["id"],
@@ -516,7 +533,7 @@ class Service:
                     "type": "error",
                     "message": (
                         f"Could not create a {n_ctx:,}-token context: {exc}. "
-                        "Try a smaller AIRBITER_N_CTX / AIRBITER_N_CTX_MAX."
+                        "Try a smaller context window in this rulebook's settings."
                     ),
                 }
                 return

@@ -1,5 +1,6 @@
 import types
 
+import pytest
 from PIL import Image
 
 from airbiter import config
@@ -73,28 +74,31 @@ def _engine(max_ctx=262144):
     return engine
 
 
-def test_resolve_n_ctx_auto(monkeypatch):
-    monkeypatch.setattr(config, "N_CTX_OVERRIDE", None)
-    monkeypatch.setattr(config, "N_CTX_MAX", None)
+def test_resolve_n_ctx_auto():
     assert _engine().resolve_n_ctx(156248) == 172032
 
 
-def test_resolve_n_ctx_auto_capped(monkeypatch):
-    monkeypatch.setattr(config, "N_CTX_OVERRIDE", None)
-    monkeypatch.setattr(config, "N_CTX_MAX", 65536)
-    assert _engine().resolve_n_ctx(156248) == 65536
+def test_resolve_n_ctx_fixed():
+    assert _engine().resolve_n_ctx(999999, "32768") == 32768
+    # A fixed window is clamped to the model's maximum.
+    assert _engine(max_ctx=16384).resolve_n_ctx(0, "32768") == 16384
 
 
-def test_resolve_n_ctx_fixed(monkeypatch):
-    monkeypatch.setattr(config, "N_CTX_OVERRIDE", 32768)
-    assert _engine().resolve_n_ctx(999999) == 32768
+def test_resolve_n_ctx_max():
+    assert _engine(max_ctx=262144).resolve_n_ctx(0, "max") == 262144
 
 
-def test_resolve_n_ctx_max(monkeypatch):
-    monkeypatch.setattr(config, "N_CTX_OVERRIDE", "max")
-    monkeypatch.setattr(config, "N_CTX_MAX", 131072)
-    # `max` ignores the automatic ceiling and uses the model's full context.
-    assert _engine(max_ctx=262144).resolve_n_ctx(0) == 262144
+def test_normalize_n_ctx():
+    assert config.normalize_n_ctx(None) == "auto"
+    assert config.normalize_n_ctx("") == "auto"
+    assert config.normalize_n_ctx("auto") == "auto"
+    assert config.normalize_n_ctx("MAX") == "max"
+    assert config.normalize_n_ctx(65536) == "65536"
+    assert config.normalize_n_ctx("65536") == "65536"
+    with pytest.raises(ValueError):
+        config.normalize_n_ctx("lots")
+    with pytest.raises(ValueError):
+        config.normalize_n_ctx(1024)
 
 
 def test_visible_parts_can_drop_images():

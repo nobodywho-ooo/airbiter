@@ -85,13 +85,17 @@ class _FakeService:
         self.thinking = bool(value)
         return self.thinking
 
-    def open_game(self, game_id, model=None, mtp=None, images=None, rulebook_in_system=None):
+    def open_game(
+        self, game_id, model=None, mtp=None, images=None, rulebook_in_system=None, n_ctx=None
+    ):
         images = True if images is None else bool(images)
+        n_ctx = str(n_ctx) if n_ctx not in (None, "", "auto") else "auto"
         return {
             "model": model or "qwen3.8-27b",
             "mtp": bool(mtp),
             "images": images,
             "rulebook_in_system": bool(rulebook_in_system) and not images,
+            "n_ctx": n_ctx,
         }
 
 
@@ -200,13 +204,20 @@ def test_open_game_route_allows_system_prompt(server_url):
     status, body = _post(
         server_url + "/api/games/1/open",
         json.dumps(
-            {"model": "qwen3.8-27b", "mtp": False, "images": False, "rulebook_in_system": True}
+            {
+                "model": "qwen3.8-27b",
+                "mtp": False,
+                "images": False,
+                "rulebook_in_system": True,
+                "n_ctx": "65536",
+            }
         ).encode(),
     )
     assert status == 200
     payload = json.loads(body)
     assert payload["images"] is False
     assert payload["rulebook_in_system"] is True
+    assert payload["n_ctx"] == "65536"
 
 
 def test_thinking_toggle_route(server_url):

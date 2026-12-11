@@ -53,7 +53,7 @@ class _Engine:
         self.model = types.SimpleNamespace(max_ctx=262144)
         return self
 
-    def resolve_n_ctx(self, tokens):
+    def resolve_n_ctx(self, tokens, n_ctx="auto"):
         return 8192
 
     def new_chat(self, system_prompt=None, n_ctx=None, thinking=None, mtp=None):
@@ -234,6 +234,7 @@ def test_open_game_saves_settings_and_prepares(service):
         "mtp": False,
         "images": False,
         "rulebook_in_system": True,
+        "n_ctx": "auto",
     }
 
     game = service.store.get_game(game_id)
@@ -275,7 +276,20 @@ def test_settings_default_rulebook_out_of_system(service):
         "mtp": False,
         "images": True,
         "rulebook_in_system": False,
+        "n_ctx": "auto",
     }
+
+
+def test_open_game_sets_context_window(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+
+    settings = service.open_game(game_id, n_ctx="65536")
+    assert settings["n_ctx"] == "65536"
+    assert service.store.get_game(game_id)["n_ctx"] == "65536"
+
+    with pytest.raises(ValueError):
+        service.open_game(game_id, n_ctx="nonsense")
 
 
 def test_explain_error_translates_oom():
@@ -301,7 +315,7 @@ def test_explain_error_recognises_mtp_oom():
         )
     )
     assert "MTP speculative decoding" in message
-    assert "AIRBITER_MTP=0" in message
+    assert "turn MTP off" in message
 
 
 def test_ask_before_model_ready(service):

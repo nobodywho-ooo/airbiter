@@ -30,9 +30,9 @@ games (PDFs)  ->  chats  ->  conversation
   underlying KV cache stays warm because the prefix is unchanged.
 - **Inference** — one model is loaded once and shared. Context shifting is
   disabled so the rulebook is never silently evicted. The context window is
-  sized from the rulebook; the app warns you if it cannot fit. When the model
-  has MTP draft heads, speculative decoding can be enabled with
-  `AIRBITER_MTP=1` (it is off by default; see
+  sized from the rulebook (or set explicitly in its settings); the app warns you
+  if it cannot fit. When the model has MTP draft heads, speculative decoding can
+  be enabled per rulebook (it is off by default; see
   [MTP](#mtp-multi-token-prediction)).
 - **Contexts** — exactly one `Chat` (and therefore one KV cache) is kept alive
   at a time. The `Chat` is keyed by **PDF**, not by conversation, so every chat
@@ -68,24 +68,22 @@ Requirements:
 
 - macOS with Apple Vision (for OCR) — Linux/Windows work but need `pytesseract`.
 - Model files. By default the app looks for `../models` relative to the repo,
-  i.e. `../models/qwen3.8-27b/...`. Override with `AIRBITER_MODELS_DIR`.
+  i.e. `../models/qwen3.8-27b/...`.
 - NobodyWho is built from the local `../nobodywho/nobodywho/python` checkout
   (see `[tool.uv.sources]`), so a Rust toolchain is required. After changing
   the Rust source, rebuild with:
   `uv sync --reinstall-package nobodywho --no-cache`.
+- Configuration lives in code and in the UI: model defaults and tuning constants
+  are in `airbiter/config.py`, and everything per-rulebook is in its settings
+  dialog. The only environment variables are `AIRBITER_LOG_LEVEL` and
+  `AIRBITER_DATA_DIR`.
 
 ## Model selection
 
-The default model is a code constant in `airbiter/config.py`. Edit
-`SELECTED_MODEL` to one of the entries in `MODELS`, or set `AIRBITER_MODEL`:
-
-```sh
-AIRBITER_MODEL=bonsai-27b uv run airbiter
-```
-
-This is only the default: each rulebook can pick a different model in its
-settings dialog, and the app swaps the loaded model at runtime when you open a
-book that needs another one.
+The default model is a code constant in `airbiter/config.py`: edit
+`SELECTED_MODEL` to one of the entries in `MODELS`. This is only the default —
+each rulebook can pick a different model in its settings dialog, and the app
+swaps the loaded model at runtime when you open a book that needs another one.
 
 Each entry needs a chat GGUF and a matching `mmproj` vision projector. An
 entry may also set `draft`, a compatible **MTP draft-heads** GGUF (see below).
@@ -107,6 +105,10 @@ book's saved choices:
   the rulebook" exchange). Because a system message cannot hold media, this is
   only available when figures are off; turning figures back on unchecks and
   disables it.
+- **Context window** — `auto` (the default) sizes the window from the rulebook,
+  `max` uses the model's full trained context, and anything else is a fixed
+  token count (at least 8k, clamped to the model maximum). Leave it blank for
+  `auto`.
 
 The settings are stored per rulebook. Confirming with **Open rulebook** saves
 your choices, starts loading the context — loading the model if needed, then
@@ -125,8 +127,8 @@ the end of each answer.
 `n_ctx` as the target, so enabling it roughly **doubles the KV cache** (the
 "~5% VRAM" figure only counts the draft weights). On a large auto-sized
 rulebook context that readily runs the GPU out of memory, after which the Metal
-backend can be left broken until Airbiter is restarted. Turn it on with
-`AIRBITER_MTP=1` when you have headroom.
+backend can be left broken until Airbiter is restarted. Turn it on in a
+rulebook's settings when you have headroom.
 
 Two ways to supply the draft heads:
 
@@ -151,11 +153,10 @@ nobodywho does not expose (and whose `dspark` architecture the pinned llama.cpp
 does not recognise). It is therefore not used; MTP only covers nextn draft
 heads.
 
-| Variable | Meaning |
-| -------- | ------- |
-| `AIRBITER_MTP=1` | enable MTP (off by default; roughly doubles the KV cache) |
-| `AIRBITER_MTP_K_MAX=<int>` | max draft tokens per step (default `3`) |
-| `AIRBITER_MTP_P_MIN=<float>` | min draft-token probability proposed (default `0.0`) |
+Whether MTP is on is a per-rulebook setting. The two tuning knobs — `MTP_K_MAX`
+(max draft tokens per step, default `3`) and `MTP_P_MIN` (minimum draft-token
+probability proposed, default `0.0`) — are code constants in
+`airbiter/config.py`.
 
 ## Context budget
 
@@ -163,21 +164,15 @@ Each chat's context window is sized automatically from its rulebook:
 
 ```
 rulebook tokens + 8k conversation + 4k reply, rounded up to 4k,
-clamped to [8k, min(model.max_ctx, AIRBITER_N_CTX_MAX)]
+clamped to [8k, model.max_ctx]
 ```
 
 A 30k-token book therefore gets a ~44k window, and a 156k-token book gets
 ~172k, instead of always allocating the model maximum. If the book still cannot
 fit, you are warned when it is added.
 
-Overrides (environment variables):
-
-| Variable | Meaning |
-| -------- | ------- |
-| `AIRBITER_N_CTX=<int>` | fixed window for every chat |
-| `AIRBITER_N_CTX=max` | always use the model's full trained context |
-| `AIRBITER_N_CTX_MAX=<int>` | optional ceiling on the automatic size |
-| `AIRBITER_N_CTX=auto` | default auto-sizing |
+This is the `auto` setting; a rulebook can instead set a fixed token count or
+`max` in its settings (see [Per-rulebook settings](#per-rulebook-settings)).
 
 Memory: these qwen35 models are hybrid-attention (only 16 of 64 layers keep a
 KV cache, ~64 KiB/token at f16):
@@ -193,8 +188,7 @@ Image cost for the `qwen3vl` projector is roughly
 `ceil(width / 32) * ceil(height / 32)` tokens; turning **Include figures and
 diagrams** off in a rulebook's settings removes that cost. The **Think** toggle
 sits in the composer next to Send/Stop and turns the reasoning channel on or off
-at runtime; `AIRBITER_REASONING=0` only changes its startup default (see
-[Answers and reasoning](#answers-and-reasoning)).
+at runtime (see [Answers and reasoning](#answers-and-reasoning)).
 
 Because the whole book is prefilled at once, a very large rulebook can still run
 out of GPU memory while being read even though the context size itself was
@@ -230,7 +224,8 @@ inside the reasoning block.
 ### Turning thinking off
 
 The **Think** checkbox in the composer (next to Send/Stop) toggles the model's
-reasoning channel at runtime (it starts from `AIRBITER_REASONING`, default on). The choice is sent to
+reasoning channel at runtime (it starts from `ENABLE_REASONING` in
+`airbiter/config.py`, default on). The choice is sent to
 `POST /api/thinking` and applies to the next answer; because it changes the chat
 template, the live context is dropped and the rulebook is prefilled again on the
 next question. Use it when a reply is dominated by a long chain of thought, or

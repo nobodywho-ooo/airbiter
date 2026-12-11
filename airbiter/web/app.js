@@ -444,6 +444,7 @@ async function openSettings(id) {
   $('#settings-mtp').checked = Boolean(game.mtp);
   $('#settings-images').checked = game.images == null ? true : Boolean(game.images);
   $('#settings-system').checked = Boolean(game.rulebook_in_system);
+  $('#settings-ctx').value = game.n_ctx && game.n_ctx !== 'auto' ? game.n_ctx : '';
   updateMtpAvailability();
   updateSystemPromptAvailability();
   $('#settings-status').textContent = '';
@@ -457,11 +458,19 @@ async function confirmSettings() {
   const mtp = $('#settings-mtp').checked;
   const images = $('#settings-images').checked;
   const inSystem = $('#settings-system').checked && !images;
+  const nCtx = $('#settings-ctx').value.trim();
+  let saved;
   try {
-    await api('/api/games/' + id + '/open', {
+    saved = await api('/api/games/' + id + '/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, mtp, images, rulebook_in_system: inSystem }),
+      body: JSON.stringify({
+        model,
+        mtp,
+        images,
+        rulebook_in_system: inSystem,
+        n_ctx: nCtx === '' ? 'auto' : nCtx,
+      }),
     });
   } catch (err) {
     logError('Could not open rulebook: ' + err.message);
@@ -470,10 +479,11 @@ async function confirmSettings() {
   }
   const game = state.games.find((g) => g.id === id);
   if (game) {
-    game.model_key = model;
-    game.mtp = mtp ? 1 : 0;
-    game.images = images ? 1 : 0;
-    game.rulebook_in_system = inSystem ? 1 : 0;
+    game.model_key = saved.model;
+    game.mtp = saved.mtp ? 1 : 0;
+    game.images = saved.images ? 1 : 0;
+    game.rulebook_in_system = saved.rulebook_in_system ? 1 : 0;
+    game.n_ctx = saved.n_ctx;
   }
   state.settingsGameId = null;
   $('#settings-modal').hidden = true;

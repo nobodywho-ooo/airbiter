@@ -91,6 +91,11 @@
         <input type="checkbox" id="settings-system">
         <span>Put the rulebook in the system prompt <em>(text only; figures must be off)</em></span>
       </label>
+      <label class="field">
+        <span class="field-label">Context window</span>
+        <input type="text" id="settings-ctx" placeholder="auto" autocomplete="off" spellcheck="false">
+        <span class="field-hint">auto, max, or a token count (e.g. 65536)</span>
+      </label>
       <div class="modal-actions">
         <span id="settings-status" class="meta"></span>
         <span class="spacer"></span>

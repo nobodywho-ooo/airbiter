@@ -422,6 +422,16 @@ body {
   color: var(--ink);
 }
 .field select:focus { outline: 2px solid var(--gold-soft); border-color: var(--leather); }
+.field input[type="text"] {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.field input[type="text"]:focus { outline: 2px solid var(--gold-soft); border-color: var(--leather); }
+.field-hint { font-size: 12px; color: var(--muted); font-style: italic; }
 .field.check { flex-direction: row; align-items: flex-start; gap: 9px; cursor: pointer; }
 .field.check input { margin-top: 3px; accent-color: var(--leather); }
 .field.check span { font-size: 13.5px; color: var(--ink-soft); }
