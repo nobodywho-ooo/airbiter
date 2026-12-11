@@ -9,55 +9,65 @@
 <body>
   <header id="topbar">
     <span class="brand">Airbiter</span>
+    <span class="tagline">board game rules referee</span>
+    <span class="spacer"></span>
     <label class="toggle" title="Let the model reason before answering">
       <input type="checkbox" id="thinking-toggle" checked> Think
     </label>
     <span id="model-status" class="status loading">connecting…</span>
   </header>
 
-  <main class="layout">
-    <aside class="pane">
-      <div class="pane-head">
-        <h2>Games</h2>
-        <button id="add-game" class="btn primary small">Add PDF…</button>
+  <!-- Library: the landing screen, one card per rulebook. -->
+  <section id="library-view" class="view">
+    <div class="library-head">
+      <div class="library-title">
+        <h1>Your rulebooks</h1>
+        <p class="hint">Add a PDF rulebook, then open it to ask questions.</p>
       </div>
-      <input type="file" id="pdf-input" accept=".pdf,application/pdf" hidden>
-      <ul id="games" class="list"></ul>
-      <div id="upload-progress" class="progress" hidden>
-        <div class="bar"><span></span></div>
-        <div class="label"></div>
-      </div>
-      <button id="delete-game" class="btn danger small">Delete game</button>
-    </aside>
+      <button id="add-game" class="btn primary">Add PDF…</button>
+    </div>
+    <input type="file" id="pdf-input" accept=".pdf,application/pdf" hidden>
+    <div id="upload-progress" class="progress" hidden>
+      <div class="bar"><span></span></div>
+      <div class="label"></div>
+    </div>
+    <div id="games" class="card-grid"></div>
+  </section>
 
-    <aside class="pane">
-      <div class="pane-head">
-        <h2>Chats</h2>
-        <button id="new-chat" class="btn small">New</button>
-      </div>
-      <ul id="chats" class="list"></ul>
-      <button id="delete-chat" class="btn danger small">Delete chat</button>
-    </aside>
+  <!-- Chat: opened from a rulebook card. -->
+  <section id="chat-view" class="view" hidden>
+    <div class="chat-layout">
+      <aside class="pane chats-pane">
+        <div class="pane-head">
+          <button id="back-to-library" class="btn small ghost">← Library</button>
+          <button id="new-chat" class="btn small">New chat</button>
+        </div>
+        <h2 id="game-title" class="game-title">Game</h2>
+        <ul id="chats" class="list"></ul>
+        <button id="delete-game" class="btn danger small">Delete rulebook</button>
+      </aside>
 
-    <section class="pane conversation">
-      <div class="pane-head">
-        <h2 id="chat-title">Select a game to begin</h2>
-        <div class="pane-head-right">
-          <span id="gen-indicator" class="gen" hidden><span class="spinner"></span><span id="gen-label">working…</span></span>
-          <span id="context-usage" class="meta"></span>
+      <section class="pane conversation">
+        <div class="pane-head">
+          <h2 id="chat-title">Select a game to begin</h2>
+          <div class="pane-head-right">
+            <span id="gen-indicator" class="gen" hidden><span class="spinner"></span><span id="gen-label">working…</span></span>
+            <span id="context-usage" class="meta"></span>
+            <button id="delete-chat" class="btn danger small">Delete chat</button>
+          </div>
         </div>
-      </div>
-      <div id="messages" class="messages"></div>
-      <div class="composer">
-        <textarea id="input" rows="3"
-          placeholder="Ask a question about the rules…  (Enter to send, Shift+Enter for a new line)"></textarea>
-        <div class="composer-actions">
-          <button id="send" class="btn primary" disabled>Send</button>
-          <button id="stop" class="btn danger" disabled>Stop</button>
+        <div id="messages" class="messages"></div>
+        <div class="composer">
+          <textarea id="input" rows="3"
+            placeholder="Ask a question about the rules…  (Enter to send, Shift+Enter for a new line)"></textarea>
+          <div class="composer-actions">
+            <button id="send" class="btn primary" disabled>Send</button>
+            <button id="stop" class="btn danger" disabled>Stop</button>
+          </div>
         </div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </div>
+  </section>
 
   <div id="toast" class="toast" hidden></div>
   <script src="/vendor/markdown-it.min.js"></script>

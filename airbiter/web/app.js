@@ -296,35 +296,74 @@ function gameMeta(game) {
   return bits.join(' · ') || 'ready';
 }
 
-async function loadGames(selectId) {
+async function loadGames() {
   state.games = await api('/api/games');
-  const ul = $('#games');
-  ul.innerHTML = '';
+  renderGames();
+}
+
+function renderGames() {
+  const grid = $('#games');
+  grid.innerHTML = '';
   if (!state.games.length) {
-    ul.innerHTML = '<li class="empty">No rulebooks yet. Add a PDF to begin.</li>';
+    grid.innerHTML = '<div class="empty">No rulebooks yet. Add a PDF to begin.</div>';
     return;
   }
   for (const game of state.games) {
-    const li = document.createElement('li');
-    li.className = 'item' + (game.id === state.activeGameId ? ' active' : '');
-    const name = document.createElement('span');
-    name.className = 'name';
+    const card = document.createElement('div');
+    card.className = 'game-card status-' + (game.status || 'ready')
+      + (game.id === state.activeGameId ? ' active' : '');
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+
+    const name = document.createElement('div');
+    name.className = 'game-name';
     name.textContent = game.name;
-    const meta = document.createElement('span');
-    meta.className = 'meta';
+    const meta = document.createElement('div');
+    meta.className = 'game-meta';
     meta.textContent = gameMeta(game);
-    li.append(name, meta);
-    li.addEventListener('click', () => selectGame(game.id));
-    ul.appendChild(li);
+
+    const remove = document.createElement('button');
+    remove.className = 'card-delete';
+    remove.type = 'button';
+    remove.title = 'Delete rulebook';
+    remove.setAttribute('aria-label', 'Delete ' + game.name);
+    remove.textContent = '\u2715';
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      deleteGame(game.id);
+    });
+
+    const open = () => selectGame(game.id);
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        open();
+      }
+    });
+
+    card.append(remove, name, meta);
+    grid.appendChild(card);
   }
-  if (selectId) await selectGame(selectId);
 }
 
-async function selectGame(id, force) {
-  if (state.activeGameId === id && !force) return;
+// Close the open rulebook and return to the library.
+async function showLibrary() {
+  state.activeGameId = null;
+  state.activeChatId = null;
+  $('#chat-view').hidden = true;
+  $('#library-view').hidden = false;
+  updateContext(null, null);
+  await loadGames();
+}
+
+// "Open" a rulebook: leave the library and show its chat interface.
+async function selectGame(id) {
   state.activeGameId = id;
   state.activeChatId = null;
-  await loadGames();
+  $('#library-view').hidden = true;
+  $('#chat-view').hidden = false;
+  $('#game-title').textContent = gameName(id);
   await loadChats(id);
 }
 
@@ -339,12 +378,10 @@ async function uploadPdf(file) {
       body: file,
     });
     if (!res.ok) throw new Error(await res.text());
-    let gameId = null;
     await readNdjson(res, (event) => {
       if (event.type === 'progress') {
         showProgress(event.done / Math.max(event.total, 1), event.message);
       } else if (event.type === 'done') {
-        gameId = event.game_id;
         showProgress(1, 'Ready');
         if (event.token_count) {
           const budget = state.status && state.status.max_ctx;
@@ -358,7 +395,7 @@ async function uploadPdf(file) {
         toast('Preprocessing failed: ' + event.message);
       }
     });
-    await loadGames(gameId);
+    await loadGames();
   } catch (err) {
     logError('Upload failed: ' + err.message);
     toast('Upload failed: ' + err.message);
@@ -372,17 +409,17 @@ function showProgress(fraction, message) {
   $('#upload-progress .label').textContent = message;
 }
 
-async function deleteGame() {
-  if (!state.activeGameId) return;
-  if (!confirm('Remove this game and all of its chats?')) return;
-  await api('/api/games/' + state.activeGameId, { method: 'DELETE' });
-  state.activeGameId = null;
-  state.activeChatId = null;
-  await loadGames();
-  await loadChats(null);
-  $('#messages').innerHTML = '';
-  $('#chat-title').textContent = 'Select a game to begin';
-  updateContext(null, null);
+async function deleteGame(id) {
+  if (id == null) return;
+  const game = state.games.find((g) => g.id === id);
+  const label = game ? '"' + game.name + '"' : 'this rulebook';
+  if (!confirm('Remove ' + label + ' and all of its chats?')) return;
+  await api('/api/games/' + id, { method: 'DELETE' });
+  if (state.activeGameId === id) {
+    await showLibrary();
+  } else {
+    await loadGames();
+  }
 }
 
 // -------------------------------------------------------------------- chats
@@ -425,7 +462,7 @@ async function loadChats(gameId, selectId) {
   } else {
     state.activeChatId = null;
     renderChats();
-    $('#chat-title').textContent = gameName(gameId) + '  ·  new chat';
+    $('#chat-title').textContent = 'New chat';
     $('#messages').innerHTML = '<div class="empty">No messages yet. Ask a question about the rulebook.</div>';
     updateContext(null, null);
   }
@@ -438,7 +475,7 @@ async function refreshChatsMeta() {
     renderChats();
     const chat = state.chats.find((c) => c.id === state.activeChatId);
     if (chat) {
-      $('#chat-title').textContent = gameName(state.activeGameId) + '  ·  ' + chat.title;
+      $('#chat-title').textContent = chat.title;
     }
   } catch (err) {
     logError('Failed to refresh chat list: ' + err.message);
@@ -449,7 +486,7 @@ async function selectChat(id) {
   state.activeChatId = id;
   renderChats();
   const chat = state.chats.find((c) => c.id === id);
-  $('#chat-title').textContent = gameName(state.activeGameId) + (chat ? '  ·  ' + chat.title : '');
+  $('#chat-title').textContent = chat ? chat.title : 'New chat';
   updateContext(null, null);
   const messages = await api('/api/chats/' + id + '/messages');
   renderMessages(messages);
@@ -625,7 +662,8 @@ function init() {
     event.target.value = '';
     if (file) uploadPdf(file);
   });
-  $('#delete-game').addEventListener('click', deleteGame);
+  $('#back-to-library').addEventListener('click', showLibrary);
+  $('#delete-game').addEventListener('click', () => deleteGame(state.activeGameId));
   $('#new-chat').addEventListener('click', newChat);
   $('#delete-chat').addEventListener('click', deleteChat);
   $('#send').addEventListener('click', send);

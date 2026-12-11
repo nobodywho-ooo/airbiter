@@ -44,8 +44,12 @@ games (PDFs)  ->  chats  ->  conversation
 - **Interface** — `airbiter/server.py` serves the UI from `airbiter/web/` and
   exposes the games/chats API, streaming tokens and upload progress as NDJSON.
   The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.
-  Replies are rendered as Markdown while they stream, and the model's reasoning
-  is folded into a collapsible block (see [Answers and reasoning](#answers-and-reasoning)).
+  The app opens on a **library** of rulebook cards; selecting one opens its
+  chat interface, with the conversations for that book listed beside the
+  transcript. Replies are rendered as Markdown while they stream, and the
+  model's reasoning is folded into a collapsible block (see
+  [Answers and reasoning](#answers-and-reasoning)). The whole UI uses a
+  leather-and-parchment palette.
 
 ## Setup
 
