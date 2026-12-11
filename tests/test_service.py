@@ -41,7 +41,6 @@ class _Engine:
         self.chat = _Chat()
         self.chats_created = 0
         self.last_thinking = None
-        self.last_mtp = None
 
     @property
     def mtp_enabled(self):
@@ -56,10 +55,9 @@ class _Engine:
     def resolve_n_ctx(self, tokens, n_ctx="auto"):
         return 8192
 
-    def new_chat(self, system_prompt=None, n_ctx=None, thinking=None, mtp=None):
+    def new_chat(self, system_prompt=None, n_ctx=None, thinking=None):
         self.chats_created += 1
         self.last_thinking = thinking
-        self.last_mtp = mtp
         return self.chat
 
 
@@ -163,8 +161,10 @@ def test_thinking_is_part_of_the_chat_key(service):
     game_id = service.store.add_game("Fake", "fake.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
     # Flipping thinking changes the template, so the Chat must be rebuilt.
-    service._get_chat(game_id, 8192, True, True, False)
-    service._get_chat(game_id, 8192, False, True, False)
+    on = {"thinking": True, "images": True, "rulebook_in_system": False}
+    off = {"thinking": False, "images": True, "rulebook_in_system": False}
+    service._get_chat(game_id, 8192, on)
+    service._get_chat(game_id, 8192, off)
     assert service.engine.chats_created == 2
     assert service.engine.last_thinking is False
 
@@ -173,8 +173,9 @@ def test_chat_cache_is_keyed_by_context_size(service):
     game_id = service.store.add_game("A", "a.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
 
-    service._get_chat(game_id, 8192, True, True, False)
-    service._get_chat(game_id, 16384, True, True, False)
+    settings = {"thinking": True, "images": True, "rulebook_in_system": False}
+    service._get_chat(game_id, 8192, settings)
+    service._get_chat(game_id, 16384, settings)
 
     # A changed context window must rebuild the Chat, not reuse the old one.
     assert service.engine.chats_created == 2
@@ -329,6 +330,14 @@ def test_status_is_idle_before_any_model_loads(tmp_path, monkeypatch):
         assert status["model"] is None
     finally:
         instance.close()
+
+
+def test_context_key_covers_the_context_window(service):
+    # The Chat key and the warm-up key are the same, so changing the window must
+    # change both (otherwise a re-sized context would be marked ready unwarmed).
+    settings = {"thinking": True, "images": True, "rulebook_in_system": False}
+    assert service._context_key(1, 8192, settings) != service._context_key(1, 16384, settings)
+    assert service._context_key(1, 8192, settings) == service._context_key(1, 8192, settings)
 
 
 def test_ask_before_model_ready(service):

@@ -440,9 +440,7 @@ async function openSettings(id) {
   $('#settings-images').checked = game.images == null ? true : Boolean(game.images);
   $('#settings-system').checked = Boolean(game.rulebook_in_system);
   $('#settings-ctx').value = game.n_ctx && game.n_ctx !== 'auto' ? game.n_ctx : '';
-  updateMtpAvailability();
-  updateSystemPromptAvailability();
-  setSettingsBusy(false);
+  setSettingsBusy(false); // enables everything and re-applies the conditional options
   $('#settings-status').textContent = '';
   $('#settings-modal').hidden = false;
 }
@@ -521,17 +519,12 @@ async function waitForPrepare(id) {
 let settingsBusy = false;
 function setSettingsBusy(busy) {
   settingsBusy = busy;
-  $('#settings-ok').disabled = busy;
   $('#settings-ok').textContent = busy ? 'Loading…' : 'Open rulebook';
-  $('#settings-cancel').disabled = busy;
-  $('#settings-model').disabled = busy;
-  $('#settings-thinking').disabled = busy;
-  $('#settings-images').disabled = busy;
-  $('#settings-ctx').disabled = busy;
-  if (busy) {
-    $('#settings-mtp').disabled = true;
-    $('#settings-system').disabled = true;
-  } else {
+  $('#settings-modal')
+    .querySelectorAll('input, select, .btn')
+    .forEach((el) => { el.disabled = busy; });
+  if (!busy) {
+    // Re-apply the two options that are disabled on their own terms.
     updateMtpAvailability();
     updateSystemPromptAvailability();
   }

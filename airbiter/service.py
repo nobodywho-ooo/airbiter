@@ -143,13 +143,6 @@ class Service:
             "prepare": dict(self._prepare),
         }
 
-    @property
-    def model_ready(self) -> bool:
-        return self._model_ready
-
-    def resolve_n_ctx(self, rulebook_tokens: int, n_ctx: str | int = "auto") -> int:
-        return self.engine.resolve_n_ctx(rulebook_tokens, n_ctx)
-
     # ------------------------------------------------------------------ games
     def list_games(self) -> list[dict[str, Any]]:
         games = self.store.list_games()
@@ -218,26 +211,45 @@ class Service:
         value = game.get("thinking")
         return config.ENABLE_REASONING if value is None else bool(value)
 
-    def _settings_of(self, game: dict[str, Any]) -> dict[str, Any]:
-        """The per-rulebook preferences, with defaults for older records."""
-        model = game.get("model_key") or config.SELECTED_MODEL
+    def _settings_of(
+        self, game: dict[str, Any], overrides: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """The per-rulebook settings, defaulted for older records and overridden.
+
+        The single place settings are normalised, so the read path
+        (``list_games``/``ask``) and the write path (``open_game``) agree. The
+        invariants live here: MTP needs draft heads, and a system prompt cannot
+        hold figures.
+        """
+        over = overrides or {}
+        model = over.get("model") or game.get("model_key") or config.SELECTED_MODEL
         if model not in config.MODELS:
             model = config.SELECTED_MODEL
-        has_draft = bool(config.MODELS[model].get("draft"))
-        raw_images = game.get("images")
-        images = True if raw_images is None else bool(raw_images)
+        images = game.get("images") if over.get("images") is None else over["images"]
+        images = True if images is None else bool(images)
+        in_system = (
+            game.get("rulebook_in_system")
+            if over.get("rulebook_in_system") is None
+            else over["rulebook_in_system"]
+        )
+        mtp = game.get("mtp") if over.get("mtp") is None else over["mtp"]
+        n_ctx = game.get("n_ctx") if over.get("n_ctx") is None else over["n_ctx"]
+        thinking = (
+            self._resolve_thinking(game)
+            if over.get("thinking") is None
+            else bool(over["thinking"])
+        )
         try:
-            n_ctx = config.normalize_n_ctx(game.get("n_ctx"))
+            n_ctx = config.normalize_n_ctx(n_ctx)
         except ValueError:
-            n_ctx = "auto"
+            n_ctx = "auto"  # an invalid stored value falls back to auto
         return {
             "model": model,
-            "mtp": bool(game.get("mtp")) and has_draft,
+            "mtp": bool(mtp) and bool(config.MODELS[model].get("draft")),
             "images": images,
-            # A system prompt cannot hold media, so this needs figures off.
-            "rulebook_in_system": bool(game.get("rulebook_in_system")) and not images,
+            "rulebook_in_system": bool(in_system) and not images,
             "n_ctx": n_ctx,
-            "thinking": self._resolve_thinking(game),
+            "thinking": thinking,
         }
 
     def game_settings(self, game_id: int) -> dict[str, Any] | None:
@@ -254,7 +266,7 @@ class Service:
         n_ctx: str | int | None = None,
         thinking: bool | None = None,
     ) -> dict[str, Any]:
-        """Save the selected preferences and start preparing the context.
+        """Save the selected settings and start preparing the context.
 
         Preparing means loading the chosen model (if it is not already live) and
         prefilling the rulebook, so the first question does not have to.
@@ -262,53 +274,35 @@ class Service:
         game = self.store.get_game(game_id)
         if game is None:
             raise ValueError("Unknown rulebook.")
-        saved = self._settings_of(game)
-        model = model or saved["model"]
-        if model not in config.MODELS:
+        if model is not None and model not in config.MODELS:
             raise ValueError(f"Unknown model {model!r}.")
-        mtp = saved["mtp"] if mtp is None else bool(mtp)
-        if not config.MODELS[model].get("draft"):
-            mtp = False  # the model has no draft heads to speculate with
-        images = saved["images"] if images is None else bool(images)
-        in_system = (
-            saved["rulebook_in_system"]
-            if rulebook_in_system is None
-            else bool(rulebook_in_system)
+        if n_ctx is not None:
+            config.normalize_n_ctx(n_ctx)  # reject bad input; reads are lenient
+        settings = self._settings_of(
+            game,
+            {
+                "model": model,
+                "mtp": mtp,
+                "images": images,
+                "rulebook_in_system": rulebook_in_system,
+                "n_ctx": n_ctx,
+                "thinking": thinking,
+            },
         )
-        if images:
-            in_system = False  # the system prompt cannot hold figures
-        n_ctx = config.normalize_n_ctx(saved["n_ctx"] if n_ctx is None else n_ctx)
-        thinking = saved["thinking"] if thinking is None else bool(thinking)
         self.store.update_game(
             game_id,
-            model_key=model,
-            mtp=int(mtp),
-            images=int(images),
-            rulebook_in_system=int(in_system),
-            n_ctx=n_ctx,
-            thinking=int(thinking),
+            model_key=settings["model"],
+            mtp=int(settings["mtp"]),
+            images=int(settings["images"]),
+            rulebook_in_system=int(settings["rulebook_in_system"]),
+            n_ctx=settings["n_ctx"],
+            thinking=int(settings["thinking"]),
         )
-        self._start_prepare(game_id, model, mtp, images, in_system, n_ctx, thinking)
-        return {
-            "model": model,
-            "mtp": mtp,
-            "images": images,
-            "rulebook_in_system": in_system,
-            "n_ctx": n_ctx,
-            "thinking": thinking,
-        }
+        self._start_prepare(game_id, settings)
+        return settings
 
     # ------------------------------------------------------ context preparation
-    def _start_prepare(
-        self,
-        game_id: int,
-        model: str,
-        mtp: bool,
-        images: bool,
-        rulebook_in_system: bool,
-        n_ctx: str,
-        thinking: bool,
-    ) -> None:
+    def _start_prepare(self, game_id: int, settings: dict[str, Any]) -> None:
         with self._prepare_lock:
             self._prepare_seq += 1
             seq = self._prepare_seq
@@ -319,7 +313,7 @@ class Service:
             }
         threading.Thread(
             target=self._prepare_worker,
-            args=(seq, game_id, model, mtp, images, rulebook_in_system, n_ctx, thinking),
+            args=(seq, game_id, settings),
             daemon=True,
             name="airbiter-prepare",
         ).start()
@@ -330,27 +324,17 @@ class Service:
                 return  # a newer request superseded this one
             self._prepare = {"game_id": game_id, "state": state, "message": message}
 
-    def _prepare_worker(
-        self,
-        seq: int,
-        game_id: int,
-        model: str,
-        mtp: bool,
-        images: bool,
-        rulebook_in_system: bool,
-        n_ctx: str,
-        thinking: bool,
-    ) -> None:
+    def _prepare_worker(self, seq: int, game_id: int, settings: dict[str, Any]) -> None:
         try:
-            self._ensure_model(model, mtp)
+            self._ensure_model(settings["model"], settings["mtp"])
             self._set_prepare(seq, game_id, "prefilling", "Reading the rulebook…")
             game = self.store.get_game(game_id)
             if game is None:
                 self._set_prepare(seq, game_id, "error", "Unknown rulebook.")
                 return
-            n_ctx = self.engine.resolve_n_ctx(self._token_count_for(game, images), n_ctx)
-            chat = self._get_chat(game_id, n_ctx, thinking, images, rulebook_in_system)
-            self._warm_chat(seq, game_id, chat, game, images, rulebook_in_system, thinking)
+            n_ctx = self._resolve_ctx(game, settings)
+            chat = self._get_chat(game_id, n_ctx, settings)
+            self._warm_chat(seq, game_id, chat, game, n_ctx, settings)
         except Exception as exc:  # pragma: no cover - host/model dependent
             log.exception("Preparing game %s failed", game_id)
             self._set_prepare(seq, game_id, "error", explain_error(exc))
@@ -360,29 +344,38 @@ class Service:
             return game.get("token_count") or 0
         return game.get("text_token_count") or game.get("token_count") or 0
 
+    def _resolve_ctx(self, game: dict[str, Any], settings: dict[str, Any]) -> int:
+        return self.engine.resolve_n_ctx(
+            self._token_count_for(game, settings["images"]), settings["n_ctx"]
+        )
+
+    def _context_key(self, game_id: int, n_ctx: int, settings: dict[str, Any]) -> tuple:
+        """The settings that determine the prefilled prefix (and so the Chat)."""
+        return (
+            game_id,
+            self._model_key,
+            self._model_mtp,
+            settings["thinking"],
+            settings["images"],
+            settings["rulebook_in_system"],
+            n_ctx,
+        )
+
     def _warm_chat(
         self,
         seq: int,
         game_id: int,
         chat,
         game: dict[str, Any],
-        images: bool,
-        rulebook_in_system: bool,
-        thinking: bool,
+        n_ctx: int,
+        settings: dict[str, Any],
     ) -> None:
         """Prefill the rulebook so the first question is fast."""
-        key = (
-            game_id,
-            self._model_key,
-            self._model_mtp,
-            thinking,
-            images,
-            rulebook_in_system,
-        )
+        key = self._context_key(game_id, n_ctx, settings)
         if self._warm_key == key:
             self._set_prepare(seq, game_id, "ready", "Rulebook ready")
             return
-        parts = visible_parts(game.get("parts"), images)
+        parts = visible_parts(game.get("parts"), settings["images"])
         if not parts:
             self._warm_key = key
             self._set_prepare(seq, game_id, "ready", "Rulebook ready")
@@ -399,7 +392,7 @@ class Service:
                 SYSTEM_PROMPT,
                 parts,
                 [{"role": "user", "content": "Please acknowledge the rulebook."}],
-                rulebook_in_system=rulebook_in_system,
+                rulebook_in_system=settings["rulebook_in_system"],
             )
             try:
                 for _token in chat.complete(history):
@@ -454,37 +447,18 @@ class Service:
         if self._warm_key is not None and self._warm_key[0] == game_id:
             self._warm_key = None
 
-    def _get_chat(
-        self,
-        game_id: int,
-        n_ctx: int,
-        thinking: bool,
-        images: bool,
-        rulebook_in_system: bool,
-    ):
+    def _get_chat(self, game_id: int, n_ctx: int, settings: dict[str, Any]):
         """Return the single live Chat for this rulebook, creating it if needed.
 
         Only one Chat is ever kept alive, keyed by the rulebook (not the
-        conversation) plus the settings that change the prefilled prefix:
-        model, MTP, thinking, images, system-prompt placement and context size.
+        conversation) plus the settings that change the prefilled prefix.
         """
-        key = (
-            game_id,
-            self._model_key,
-            self._model_mtp,
-            thinking,
-            images,
-            rulebook_in_system,
-            n_ctx,
-        )
+        key = self._context_key(game_id, n_ctx, settings)
         with self._chat_lock:
             if self._chat is not None and self._chat_key == key:
                 return self._chat
             chat = self.engine.new_chat(
-                SYSTEM_PROMPT,
-                n_ctx=n_ctx,
-                thinking=thinking,
-                mtp=self._model_mtp,
+                SYSTEM_PROMPT, n_ctx=n_ctx, thinking=settings["thinking"]
             )
             self._chat = chat
             self._chat_key = key
@@ -524,17 +498,9 @@ class Service:
                 yield {"type": "error", "message": explain_error(exc)}
                 return
 
-            n_ctx = self.engine.resolve_n_ctx(
-                self._token_count_for(game, settings["images"]), settings["n_ctx"]
-            )
+            n_ctx = self._resolve_ctx(game, settings)
             try:
-                chat = self._get_chat(
-                    game["id"],
-                    n_ctx,
-                    settings["thinking"],
-                    settings["images"],
-                    settings["rulebook_in_system"],
-                )
+                chat = self._get_chat(game["id"], n_ctx, settings)
             except Exception as exc:
                 log.warning("Could not create a %s-token context for chat %s: %s", n_ctx, chat_id, exc)
                 yield {

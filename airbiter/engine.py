@@ -176,7 +176,6 @@ class Engine:
         system_prompt: str = SYSTEM_PROMPT,
         n_ctx: int | None = None,
         thinking: bool | None = None,
-        mtp: bool | None = None,
     ):
         from nobodywho import Chat, ContextShiftOptions, MtpConfig
 
@@ -184,14 +183,13 @@ class Engine:
             n_ctx = self.resolve_n_ctx(0)
         if thinking is None:
             thinking = config.ENABLE_REASONING
-        # MTP can only run if the loaded model actually has draft heads.
-        use_mtp = self._mtp if mtp is None else (bool(mtp) and self._mtp)
         # Pass the flag explicitly: the template only disables thinking when it
         # sees the variable set to false, not when it is absent.
         variables = {"enable_thinking": bool(thinking)}
+        # MTP is only possible if the loaded model actually has draft heads.
         mtp_config = (
             MtpConfig(k_max=config.MTP_K_MAX, p_min=config.MTP_P_MIN)
-            if use_mtp
+            if self._mtp
             else None
         )
         return Chat(
