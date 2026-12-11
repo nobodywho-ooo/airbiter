@@ -447,18 +447,20 @@ async function openSettings(id) {
   $('#settings-ctx').value = game.n_ctx && game.n_ctx !== 'auto' ? game.n_ctx : '';
   updateMtpAvailability();
   updateSystemPromptAvailability();
+  setSettingsBusy(false);
   $('#settings-status').textContent = '';
   $('#settings-modal').hidden = false;
 }
 
 async function confirmSettings() {
   const id = state.settingsGameId;
-  if (id == null) return;
+  if (id == null || settingsBusy) return;
   const model = $('#settings-model').value;
   const mtp = $('#settings-mtp').checked;
   const images = $('#settings-images').checked;
   const inSystem = $('#settings-system').checked && !images;
   const nCtx = $('#settings-ctx').value.trim();
+  setSettingsBusy(true);
   let saved;
   try {
     saved = await api('/api/games/' + id + '/open', {
@@ -475,6 +477,7 @@ async function confirmSettings() {
   } catch (err) {
     logError('Could not open rulebook: ' + err.message);
     toast(err.message);
+    setSettingsBusy(false);
     return;
   }
   const game = state.games.find((g) => g.id === id);
@@ -485,13 +488,58 @@ async function confirmSettings() {
     game.rulebook_in_system = saved.rulebook_in_system ? 1 : 0;
     game.n_ctx = saved.n_ctx;
   }
+  // Do not leave this dialog until the model is loaded and the context is
+  // ready. A failure keeps it open (with the error) so settings can be retried.
+  const ready = await waitForPrepare(id);
+  setSettingsBusy(false);
+  if (!ready || state.settingsGameId !== id) return;
   state.settingsGameId = null;
   $('#settings-modal').hidden = true;
-  await refreshStatus();
   await selectGame(id);
 }
 
+// Poll the prepare state until the context is ready (true) or failed (false).
+async function waitForPrepare(id) {
+  for (;;) {
+    let status = null;
+    try {
+      status = await api('/api/status');
+    } catch (_) { /* transient; keep waiting */ }
+    if (status) {
+      state.status = status;
+      renderStatus();
+      const prep = status.prepare || {};
+      if (prep.game_id === id) {
+        if (prep.state === 'ready') return true;
+        if (prep.state === 'error') return false;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+}
+
+// While busy, the dialog is locked (and cannot be dismissed) so the chat never
+// opens before the model is loaded.
+let settingsBusy = false;
+function setSettingsBusy(busy) {
+  settingsBusy = busy;
+  $('#settings-ok').disabled = busy;
+  $('#settings-ok').textContent = busy ? 'Loading…' : 'Open rulebook';
+  $('#settings-cancel').disabled = busy;
+  $('#settings-model').disabled = busy;
+  $('#settings-images').disabled = busy;
+  $('#settings-ctx').disabled = busy;
+  if (busy) {
+    $('#settings-mtp').disabled = true;
+    $('#settings-system').disabled = true;
+  } else {
+    updateMtpAvailability();
+    updateSystemPromptAvailability();
+  }
+}
+
 function cancelSettings() {
+  if (settingsBusy) return; // must wait for the model to finish loading
   state.settingsGameId = null;
   $('#settings-modal').hidden = true;
 }

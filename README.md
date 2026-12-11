@@ -111,10 +111,12 @@ book's saved choices:
   `auto`.
 
 The settings are stored per rulebook. Confirming with **Open rulebook** saves
-your choices, starts loading the context — loading the model if needed, then
-prefilling the rulebook — and opens the chat interface. The header shows the
-progress ("Loading model…", "Reading the rulebook…"). Cancelling just closes
-the dialog.
+your choices and starts loading the context — loading the model if needed, then
+prefilling the rulebook. The dialog stays open, locked, showing the progress
+("Loading model…", "Reading the rulebook…") until loading succeeds, and only
+then opens the chat interface. If loading fails the dialog stays open with the
+error so the settings can be changed and retried. Cancelling just closes the
+dialog.
 
 ## MTP (multi-token prediction)
 
