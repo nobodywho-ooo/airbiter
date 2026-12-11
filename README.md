@@ -50,8 +50,8 @@ games (PDFs)  ->  chats  ->  conversation
   exposes the games/chats API, streaming tokens and upload progress as NDJSON.
   The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.
   The app opens on a **library** of rulebook cards; clicking one shows that
-  rulebook's settings and starts loading it, and confirming opens its chat
-  interface, with the conversations for that book listed beside the transcript.
+  rulebook's settings, and confirming loads it and opens its chat interface,
+  with the conversations for that book listed beside the transcript.
   Replies are rendered as Markdown while they stream, and the
   model's reasoning is folded into a collapsible block (see
   [Answers and reasoning](#answers-and-reasoning)). The whole UI uses a
@@ -103,12 +103,11 @@ book's saved choices:
 - **Include figures and diagrams** — when off, the images extracted from the PDF
   are left out of the context. The window is then sized from the text alone.
 
-The settings are stored per rulebook. Opening a card starts loading the context
-straight away — loading the model if needed, then prefilling the rulebook — so
-the wait overlaps with choosing. Confirming starts (or restarts) the load with
-your choices and opens the chat interface; cancelling just closes the dialog and
-leaves the context loading in the background. The header shows the progress
-("Loading model…", "Reading the rulebook…").
+The settings are stored per rulebook. Confirming with **Open rulebook** saves
+your choices, starts loading the context — loading the model if needed, then
+prefilling the rulebook — and opens the chat interface. The header shows the
+progress ("Loading model…", "Reading the rulebook…"). Cancelling just closes
+the dialog.
 
 ## MTP (multi-token prediction)
 

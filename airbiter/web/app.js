@@ -423,8 +423,8 @@ function updateMtpAvailability() {
   if (!hasDraft) mtp.checked = false;
 }
 
-// Opening a card shows its preferences and starts loading the context with the
-// saved settings right away, so the wait overlaps with choosing.
+// Opening a card shows its preferences. The context is only loaded once the
+// user confirms with "Open rulebook".
 async function openSettings(id) {
   const game = state.games.find((g) => g.id === id);
   if (!game) return;
@@ -437,17 +437,6 @@ async function openSettings(id) {
   updateMtpAvailability();
   $('#settings-status').textContent = '';
   $('#settings-modal').hidden = false;
-  startPrepare(id);
-}
-
-function startPrepare(id, overrides) {
-  api('/api/games/' + id + '/open', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(overrides || {}),
-  }).then(() => refreshStatus()).catch((err) => {
-    logError('Could not start loading the rulebook: ' + err.message);
-  });
 }
 
 async function confirmSettings() {
