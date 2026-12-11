@@ -61,9 +61,6 @@
           <div class="composer-actions">
             <button id="send" class="btn primary" disabled>Send</button>
             <button id="stop" class="btn danger" disabled>Stop</button>
-            <label class="toggle" title="Let the model reason before answering">
-              <input type="checkbox" id="thinking-toggle" checked> Think
-            </label>
           </div>
         </div>
       </section>
@@ -78,6 +75,10 @@
       <label class="field">
         <span class="field-label">Model</span>
         <select id="settings-model"></select>
+      </label>
+      <label class="field check">
+        <input type="checkbox" id="settings-thinking" checked>
+        <span>Let the model think before answering <em>(reasoning; changes the system prompt)</em></span>
       </label>
       <label class="field check">
         <input type="checkbox" id="settings-mtp">

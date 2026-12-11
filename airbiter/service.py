@@ -90,10 +90,6 @@ class Service:
         # Which (game, model, mtp, thinking, images) the rulebook is currently
         # prefilled for, so re-opening a rulebook does not prefill it again.
         self._warm_key: tuple | None = None
-        # Whether the model should use its explicit reasoning (thinking)
-        # channel. Runtime-switchable; changing it drops the live Chat so the
-        # next answer is rendered with the new template setting.
-        self._thinking: bool = config.ENABLE_REASONING
         self._generation_lock = threading.Lock()
         self._active: dict[str, Any] = {}
         # Context preparation progress, surfaced to the UI.
@@ -142,7 +138,6 @@ class Service:
             "model_key": self._model_key,
             "max_ctx": model.max_ctx if model is not None else None,
             "ocr": has_ocr(),
-            "thinking": self._thinking,
             "mtp": self._model_mtp,
             "models": config.model_catalog(),
             "prepare": dict(self._prepare),
@@ -157,7 +152,10 @@ class Service:
 
     # ------------------------------------------------------------------ games
     def list_games(self) -> list[dict[str, Any]]:
-        return self.store.list_games()
+        games = self.store.list_games()
+        for game in games:
+            game["thinking"] = self._resolve_thinking(game)
+        return games
 
     def start_game(self, name: str, pdf_bytes: bytes) -> tuple[int, Path]:
         """Create the game row and write the uploaded PDF to its data dir."""
@@ -215,6 +213,11 @@ class Service:
         return self.store.get_game(game_id)
 
     # ------------------------------------------------------- preferences
+    @staticmethod
+    def _resolve_thinking(game: dict[str, Any]) -> bool:
+        value = game.get("thinking")
+        return config.ENABLE_REASONING if value is None else bool(value)
+
     def _settings_of(self, game: dict[str, Any]) -> dict[str, Any]:
         """The per-rulebook preferences, with defaults for older records."""
         model = game.get("model_key") or config.SELECTED_MODEL
@@ -234,6 +237,7 @@ class Service:
             # A system prompt cannot hold media, so this needs figures off.
             "rulebook_in_system": bool(game.get("rulebook_in_system")) and not images,
             "n_ctx": n_ctx,
+            "thinking": self._resolve_thinking(game),
         }
 
     def game_settings(self, game_id: int) -> dict[str, Any] | None:
@@ -248,6 +252,7 @@ class Service:
         images: bool | None = None,
         rulebook_in_system: bool | None = None,
         n_ctx: str | int | None = None,
+        thinking: bool | None = None,
     ) -> dict[str, Any]:
         """Save the selected preferences and start preparing the context.
 
@@ -273,6 +278,7 @@ class Service:
         if images:
             in_system = False  # the system prompt cannot hold figures
         n_ctx = config.normalize_n_ctx(saved["n_ctx"] if n_ctx is None else n_ctx)
+        thinking = saved["thinking"] if thinking is None else bool(thinking)
         self.store.update_game(
             game_id,
             model_key=model,
@@ -280,14 +286,16 @@ class Service:
             images=int(images),
             rulebook_in_system=int(in_system),
             n_ctx=n_ctx,
+            thinking=int(thinking),
         )
-        self._start_prepare(game_id, model, mtp, images, in_system, n_ctx)
+        self._start_prepare(game_id, model, mtp, images, in_system, n_ctx, thinking)
         return {
             "model": model,
             "mtp": mtp,
             "images": images,
             "rulebook_in_system": in_system,
             "n_ctx": n_ctx,
+            "thinking": thinking,
         }
 
     # ------------------------------------------------------ context preparation
@@ -299,6 +307,7 @@ class Service:
         images: bool,
         rulebook_in_system: bool,
         n_ctx: str,
+        thinking: bool,
     ) -> None:
         with self._prepare_lock:
             self._prepare_seq += 1
@@ -310,7 +319,7 @@ class Service:
             }
         threading.Thread(
             target=self._prepare_worker,
-            args=(seq, game_id, model, mtp, images, rulebook_in_system, n_ctx),
+            args=(seq, game_id, model, mtp, images, rulebook_in_system, n_ctx, thinking),
             daemon=True,
             name="airbiter-prepare",
         ).start()
@@ -330,6 +339,7 @@ class Service:
         images: bool,
         rulebook_in_system: bool,
         n_ctx: str,
+        thinking: bool,
     ) -> None:
         try:
             self._ensure_model(model, mtp)
@@ -339,10 +349,8 @@ class Service:
                 self._set_prepare(seq, game_id, "error", "Unknown rulebook.")
                 return
             n_ctx = self.engine.resolve_n_ctx(self._token_count_for(game, images), n_ctx)
-            chat = self._get_chat(
-                game_id, n_ctx, self._thinking, images, rulebook_in_system
-            )
-            self._warm_chat(seq, game_id, chat, game, images, rulebook_in_system)
+            chat = self._get_chat(game_id, n_ctx, thinking, images, rulebook_in_system)
+            self._warm_chat(seq, game_id, chat, game, images, rulebook_in_system, thinking)
         except Exception as exc:  # pragma: no cover - host/model dependent
             log.exception("Preparing game %s failed", game_id)
             self._set_prepare(seq, game_id, "error", explain_error(exc))
@@ -360,13 +368,14 @@ class Service:
         game: dict[str, Any],
         images: bool,
         rulebook_in_system: bool,
+        thinking: bool,
     ) -> None:
         """Prefill the rulebook so the first question is fast."""
         key = (
             game_id,
             self._model_key,
             self._model_mtp,
-            self._thinking,
+            thinking,
             images,
             rulebook_in_system,
         )
@@ -428,18 +437,6 @@ class Service:
         if chat is None:
             return None
         return self.store.get_game(chat["game_id"])
-
-    def set_thinking(self, value: bool) -> bool:
-        """Turn the model's thinking channel on or off. Returns the new value."""
-        value = bool(value)
-        with self._chat_lock:
-            if value != self._thinking:
-                self._thinking = value
-                # The template changes, so the prefilled prefix no longer
-                # matches; drop the Chat and let the next ask rebuild it.
-                self._drop_chat_locked()
-        self._warm_key = None
-        return self._thinking
 
     def _drop_chat_locked(self) -> None:
         self._chat = None
@@ -534,7 +531,7 @@ class Service:
                 chat = self._get_chat(
                     game["id"],
                     n_ctx,
-                    self._thinking,
+                    settings["thinking"],
                     settings["images"],
                     settings["rulebook_in_system"],
                 )

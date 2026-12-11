@@ -110,6 +110,10 @@ book's saved choices:
   `max` uses the model's full trained context, and anything else is a fixed
   token count (at least 8k, clamped to the model maximum). Leave it blank for
   `auto`.
+- **Let the model think** — turns the model's reasoning channel on or off
+  (default on). Changing it rewrites the prompt's system region, so it is applied
+  when the rulebook is opened/reloaded. See
+  [Turning thinking off](#turning-thinking-off).
 
 The settings are stored per rulebook. Confirming with **Open rulebook** saves
 your choices and starts loading the context — loading the model if needed, then
@@ -189,9 +193,9 @@ KV cache, ~64 KiB/token at f16):
 
 Image cost for the `qwen3vl` projector is roughly
 `ceil(width / 32) * ceil(height / 32)` tokens; turning **Include figures and
-diagrams** off in a rulebook's settings removes that cost. The **Think** toggle
-sits in the composer next to Send/Stop and turns the reasoning channel on or off
-at runtime (see [Answers and reasoning](#answers-and-reasoning)).
+diagrams** off in a rulebook's settings removes that cost. The **Let the model
+think** option in that same dialog turns the reasoning channel on or off (see
+[Answers and reasoning](#answers-and-reasoning)).
 
 Because the whole book is prefilled at once, a very large rulebook can still run
 out of GPU memory while being read even though the context size itself was
@@ -219,20 +223,19 @@ bake the *opening* delimiter into the prompt, so the token stream only ever
 contains the **closing** one. `splitReasoning()` therefore handles three
 shapes — an explicit opening delimiter, a bare closing delimiter, and
 (mid-stream, before any delimiter has arrived) an implicit reasoning channel
-while thinking is on. Whether thinking is on is reported by `/api/status` as
-`thinking`, so the front end knows how to treat untagged text while streaming.
-On completion the strict split is used, so a plain answer is never hidden
-inside the reasoning block.
+while the rulebook has thinking on, which the front end reads from the game's
+settings so it knows how to treat untagged text while streaming. On completion
+the strict split is used, so a plain answer is never hidden inside the
+reasoning block.
 
 ### Turning thinking off
 
-The **Think** checkbox in the composer (next to Send/Stop) toggles the model's
-reasoning channel at runtime (it starts from `ENABLE_REASONING` in
-`airbiter/config.py`, default on). The choice is sent to
-`POST /api/thinking` and applies to the next answer; because it changes the chat
-template, the live context is dropped and the rulebook is prefilled again on the
-next question. Use it when a reply is dominated by a long chain of thought, or
-to save the tokens/time it costs.
+**Let the model think** in a rulebook's settings turns the reasoning channel on
+or off (the default comes from `ENABLE_REASONING` in `airbiter/config.py`).
+Because `enable_thinking` rewrites the prompt — for the Qwen and Gemma-4
+templates it changes the *system* region — the choice is applied when the
+rulebook is (re)loaded, which re-prefills the whole book. Use it when a reply is
+dominated by a long chain of thought, or to save the tokens/time it costs.
 
 Turning thinking *down* rather than off isn't wired up: the Qwen template has a
 `reasoning_effort` setting (`xhigh`/`high`/`medium`/`low`), but nobodywho's

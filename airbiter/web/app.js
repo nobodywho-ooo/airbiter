@@ -275,20 +275,12 @@ function renderPrepare() {
   status.className = 'meta ' + (mine ? mine.state : '');
 }
 
-// Keep the "Think" checkbox in step with the server, without clobbering it
-// while the user is interacting with it.
-function syncThinkingToggle() {
-  const box = $('#thinking-toggle');
-  if (!box || document.activeElement === box) return;
-  box.disabled = !state.status;
-  if (state.status) box.checked = Boolean(state.status.thinking);
-}
-
 // Some chat templates bake the opening reasoning delimiter into the prompt, so
-// only the closing one is streamed. When thinking is on, streamed text with no
-// delimiter yet is still the reasoning channel.
+// only the closing one is streamed. When the open rulebook has thinking on,
+// streamed text with no delimiter yet is still the reasoning channel.
 function reasoningEnabled() {
-  return Boolean(state.status && state.status.thinking);
+  const game = state.games.find((g) => g.id === state.activeGameId);
+  return game ? Boolean(game.thinking) : true;
 }
 
 function syncSendButton() {
@@ -303,7 +295,6 @@ async function refreshStatus() {
     state.status = null;
   }
   renderStatus();
-  syncThinkingToggle();
   return Boolean(state.status && (state.status.ready || state.status.error));
 }
 
@@ -444,6 +435,7 @@ async function openSettings(id) {
   state.settingsGameId = id;
   $('#settings-game').textContent = game.name;
   populateModels(game.model_key);
+  $('#settings-thinking').checked = game.thinking == null ? true : Boolean(game.thinking);
   $('#settings-mtp').checked = Boolean(game.mtp);
   $('#settings-images').checked = game.images == null ? true : Boolean(game.images);
   $('#settings-system').checked = Boolean(game.rulebook_in_system);
@@ -459,6 +451,7 @@ async function confirmSettings() {
   const id = state.settingsGameId;
   if (id == null || settingsBusy) return;
   const model = $('#settings-model').value;
+  const thinking = $('#settings-thinking').checked;
   const mtp = $('#settings-mtp').checked;
   const images = $('#settings-images').checked;
   const inSystem = $('#settings-system').checked && !images;
@@ -471,6 +464,7 @@ async function confirmSettings() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
+        thinking,
         mtp,
         images,
         rulebook_in_system: inSystem,
@@ -486,6 +480,7 @@ async function confirmSettings() {
   const game = state.games.find((g) => g.id === id);
   if (game) {
     game.model_key = saved.model;
+    game.thinking = saved.thinking ? 1 : 0;
     game.mtp = saved.mtp ? 1 : 0;
     game.images = saved.images ? 1 : 0;
     game.rulebook_in_system = saved.rulebook_in_system ? 1 : 0;
@@ -530,6 +525,7 @@ function setSettingsBusy(busy) {
   $('#settings-ok').textContent = busy ? 'Loading…' : 'Open rulebook';
   $('#settings-cancel').disabled = busy;
   $('#settings-model').disabled = busy;
+  $('#settings-thinking').disabled = busy;
   $('#settings-images').disabled = busy;
   $('#settings-ctx').disabled = busy;
   if (busy) {
@@ -855,19 +851,6 @@ function init() {
   $('#delete-chat').addEventListener('click', deleteChat);
   $('#send').addEventListener('click', send);
   $('#stop').addEventListener('click', stop);
-  $('#thinking-toggle').addEventListener('change', async (event) => {
-    const thinking = event.target.checked;
-    try {
-      const res = await api('/api/thinking', {
-        method: 'POST',
-        body: JSON.stringify({ thinking }),
-      });
-      if (state.status) state.status.thinking = res.thinking;
-    } catch (err) {
-      logError('Could not change thinking: ' + err.message);
-      event.target.checked = !thinking;
-    }
-  });
   $('#input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();

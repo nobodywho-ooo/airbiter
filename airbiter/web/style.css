@@ -376,7 +376,6 @@ body {
 }
 .composer textarea:focus { outline: 2px solid var(--gold-soft); border-color: var(--leather); }
 .composer-actions { display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; align-items: stretch; }
-.composer-actions .toggle { justify-content: center; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 
 /* context preparation progress in the conversation header */
 .prepare {

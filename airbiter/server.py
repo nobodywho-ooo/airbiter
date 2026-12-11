@@ -166,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                     images=payload.get("images"),
                     rulebook_in_system=payload.get("rulebook_in_system"),
                     n_ctx=payload.get("n_ctx"),
+                    thinking=payload.get("thinking"),
                 )
             except ValueError as exc:
                 return self._error(str(exc))
@@ -193,10 +194,6 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[1] == "chats" and parts[3] == "stop":
             self.service.stop(int(parts[2]))
             return self._send_json({"ok": True})
-
-        if path == "/api/thinking":
-            value = bool(self._read_json().get("thinking"))
-            return self._send_json({"thinking": self.service.set_thinking(value)})
 
         if path == "/api/log":
             payload = self._read_json()

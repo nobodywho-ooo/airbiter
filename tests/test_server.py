@@ -12,7 +12,6 @@ from airbiter.server import create_server
 class _FakeService:
     def __init__(self):
         self.stopped = []
-        self.thinking = True
 
     def status(self):
         return {
@@ -81,12 +80,15 @@ class _FakeService:
     def stop(self, chat_id):
         self.stopped.append(chat_id)
 
-    def set_thinking(self, value):
-        self.thinking = bool(value)
-        return self.thinking
-
     def open_game(
-        self, game_id, model=None, mtp=None, images=None, rulebook_in_system=None, n_ctx=None
+        self,
+        game_id,
+        model=None,
+        mtp=None,
+        images=None,
+        rulebook_in_system=None,
+        n_ctx=None,
+        thinking=None,
     ):
         images = True if images is None else bool(images)
         n_ctx = str(n_ctx) if n_ctx not in (None, "", "auto") else "auto"
@@ -96,6 +98,7 @@ class _FakeService:
             "images": images,
             "rulebook_in_system": bool(rulebook_in_system) and not images,
             "n_ctx": n_ctx,
+            "thinking": True if thinking is None else bool(thinking),
         }
 
 
@@ -218,12 +221,6 @@ def test_open_game_route_allows_system_prompt(server_url):
     assert payload["images"] is False
     assert payload["rulebook_in_system"] is True
     assert payload["n_ctx"] == "65536"
-
-
-def test_thinking_toggle_route(server_url):
-    status, body = _post(server_url + "/api/thinking", json.dumps({"thinking": False}).encode())
-    assert status == 200
-    assert json.loads(body) == {"thinking": False}
 
 
 def test_client_log_endpoint(server_url):

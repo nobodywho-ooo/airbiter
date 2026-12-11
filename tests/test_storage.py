@@ -39,13 +39,17 @@ def test_game_settings_defaults_and_update(store):
     assert game["mtp"] == 0
     assert game["rulebook_in_system"] == 0
     assert game["n_ctx"] is None
+    assert game["thinking"] is None
 
-    store.update_game(game_id, images=0, mtp=1, rulebook_in_system=1, n_ctx="65536")
+    store.update_game(
+        game_id, images=0, mtp=1, rulebook_in_system=1, n_ctx="65536", thinking=0
+    )
     game = store.get_game(game_id)
     assert game["images"] == 0
     assert game["mtp"] == 1
     assert game["rulebook_in_system"] == 1
     assert game["n_ctx"] == "65536"
+    assert game["thinking"] == 0
 
 
 def test_delete_game_cascades_to_chats(store):

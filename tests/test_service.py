@@ -148,26 +148,25 @@ def test_only_one_chat_is_live_at_a_time(service):
     assert service._chat_key[0] == game_a
 
 
-def test_toggling_thinking_rebuilds_the_chat(service):
+def test_thinking_defaults_on_and_is_stored_per_rulebook(service):
     game_id = service.store.add_game("Fake", "fake.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
-    chat_id = service.add_chat(game_id)
+    assert service.game_settings(game_id)["thinking"] is True
 
-    list(service.ask(chat_id, "q"))
-    assert service.engine.chats_created == 1
-    assert service.engine.last_thinking is True
+    settings = service.open_game(game_id, thinking=False)
+    assert settings["thinking"] is False
+    assert service.store.get_game(game_id)["thinking"] == 0
+    assert service.game_settings(game_id)["thinking"] is False
 
-    assert service.set_thinking(False) is False
-    list(service.ask(chat_id, "q"))
 
-    # The template changed, so the Chat is rebuilt with thinking off.
+def test_thinking_is_part_of_the_chat_key(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    # Flipping thinking changes the template, so the Chat must be rebuilt.
+    service._get_chat(game_id, 8192, True, True, False)
+    service._get_chat(game_id, 8192, False, True, False)
     assert service.engine.chats_created == 2
     assert service.engine.last_thinking is False
-    assert service.status()["thinking"] is False
-
-    # Setting it to the same value does not rebuild anything.
-    service.set_thinking(False)
-    assert service.engine.chats_created == 2
 
 
 def test_chat_cache_is_keyed_by_context_size(service):
@@ -235,6 +234,7 @@ def test_open_game_saves_settings_and_prepares(service):
         "images": False,
         "rulebook_in_system": True,
         "n_ctx": "auto",
+        "thinking": True,
     }
 
     game = service.store.get_game(game_id)
@@ -277,6 +277,7 @@ def test_settings_default_rulebook_out_of_system(service):
         "images": True,
         "rulebook_in_system": False,
         "n_ctx": "auto",
+        "thinking": True,
     }
 
 
