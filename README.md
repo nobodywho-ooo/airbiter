@@ -40,13 +40,19 @@ games (PDFs)  ->  chats  ->  conversation
   only re-prefills that conversation's own messages. Opening a chat of a
   different book replaces the live `Chat`, freeing the previous KV cache rather
   than holding both (a second live context is what used to run the machine out
-  of RAM).
+  of RAM). Opening a rulebook loads its model and **prefills the rulebook in the
+  background**, so the first question does not have to wait for it.
+- **Preferences** — each rulebook remembers which model to use, whether to
+  enable MTP, and whether to send figures. These are chosen from the dialog that
+  opens when a rulebook card is clicked (see
+  [Per-rulebook settings](#per-rulebook-settings)).
 - **Interface** — `airbiter/server.py` serves the UI from `airbiter/web/` and
   exposes the games/chats API, streaming tokens and upload progress as NDJSON.
   The webview only opens `http://127.0.0.1:<port>/`; all logic stays in Python.
-  The app opens on a **library** of rulebook cards; selecting one opens its
-  chat interface, with the conversations for that book listed beside the
-  transcript. Replies are rendered as Markdown while they stream, and the
+  The app opens on a **library** of rulebook cards; clicking one shows that
+  rulebook's settings and starts loading it, and confirming opens its chat
+  interface, with the conversations for that book listed beside the transcript.
+  Replies are rendered as Markdown while they stream, and the
   model's reasoning is folded into a collapsible block (see
   [Answers and reasoning](#answers-and-reasoning)). The whole UI uses a
   leather-and-parchment palette.
@@ -70,15 +76,39 @@ Requirements:
 
 ## Model selection
 
-Model choice is a code constant in `airbiter/config.py`. Edit `SELECTED_MODEL`
-to one of the entries in `MODELS`, or set `AIRBITER_MODEL`:
+The default model is a code constant in `airbiter/config.py`. Edit
+`SELECTED_MODEL` to one of the entries in `MODELS`, or set `AIRBITER_MODEL`:
 
 ```sh
 AIRBITER_MODEL=bonsai-27b uv run airbiter
 ```
 
+This is only the default: each rulebook can pick a different model in its
+settings dialog, and the app swaps the loaded model at runtime when you open a
+book that needs another one.
+
 Each entry needs a chat GGUF and a matching `mmproj` vision projector. An
 entry may also set `draft`, a compatible **MTP draft-heads** GGUF (see below).
+
+## Per-rulebook settings
+
+Clicking a rulebook card opens a small settings dialog, pre-filled with that
+book's saved choices:
+
+- **Model** — any entry from `MODELS`. Changing it reloads the model (the
+  previous weights are released first).
+- **MTP speculative decoding** — only available for models that ship draft
+  heads; the checkbox is disabled otherwise. See
+  [MTP](#mtp-multi-token-prediction).
+- **Include figures and diagrams** — when off, the images extracted from the PDF
+  are left out of the context. The window is then sized from the text alone.
+
+The settings are stored per rulebook. Opening a card starts loading the context
+straight away — loading the model if needed, then prefilling the rulebook — so
+the wait overlaps with choosing. Confirming starts (or restarts) the load with
+your choices and opens the chat interface; cancelling just closes the dialog and
+leaves the context loading in the background. The header shows the progress
+("Loading model…", "Reading the rulebook…").
 
 ## MTP (multi-token prediction)
 
@@ -156,9 +186,10 @@ KV cache, ~64 KiB/token at f16):
 | 160k   | ~10 GiB        |
 
 Image cost for the `qwen3vl` projector is roughly
-`ceil(width / 32) * ceil(height / 32)` tokens. The **Think** toggle in the top
-bar turns the reasoning channel on or off at runtime; `AIRBITER_REASONING=0`
-only changes its startup default (see
+`ceil(width / 32) * ceil(height / 32)` tokens; turning **Include figures and
+diagrams** off in a rulebook's settings removes that cost. The **Think** toggle
+sits in the composer next to Send/Stop and turns the reasoning channel on or off
+at runtime; `AIRBITER_REASONING=0` only changes its startup default (see
 [Answers and reasoning](#answers-and-reasoning)).
 
 Because the whole book is prefilled at once, a very large rulebook can still run
@@ -194,8 +225,8 @@ inside the reasoning block.
 
 ### Turning thinking off
 
-The **Think** checkbox in the top bar toggles the model's reasoning channel at
-runtime (it starts from `AIRBITER_REASONING`, default on). The choice is sent to
+The **Think** checkbox in the composer (next to Send/Stop) toggles the model's
+reasoning channel at runtime (it starts from `AIRBITER_REASONING`, default on). The choice is sent to
 `POST /api/thinking` and applies to the next answer; because it changes the chat
 template, the live context is dropped and the rulebook is prefilled again on the
 next question. Use it when a reply is dominated by a long chain of thought, or

@@ -3,7 +3,13 @@ import types
 from PIL import Image
 
 from airbiter import config
-from airbiter.engine import Engine, _round_up, build_history, estimate_tokens
+from airbiter.engine import (
+    Engine,
+    _round_up,
+    build_history,
+    estimate_tokens,
+    visible_parts,
+)
 
 
 def test_estimate_tokens_text_only():
@@ -75,21 +81,22 @@ def test_resolve_n_ctx_max(monkeypatch):
     assert _engine(max_ctx=262144).resolve_n_ctx(0) == 262144
 
 
-def test_mtp_enabled_needs_draft_and_flag(monkeypatch):
-    engine = Engine.__new__(Engine)
-    engine.spec = {"draft": "/models/mtp.gguf"}
-    monkeypatch.setattr(config, "ENABLE_MTP", True)
-    assert engine.mtp_enabled is True
-    monkeypatch.setattr(config, "ENABLE_MTP", False)
-    assert engine.mtp_enabled is False
-
-    engine.spec = {"draft": None}
-    monkeypatch.setattr(config, "ENABLE_MTP", True)
-    assert engine.mtp_enabled is False
+def test_visible_parts_can_drop_images():
+    parts = [{"type": "text", "text": "rule"}, {"type": "image", "path": "x.png"}]
+    assert visible_parts(parts, images=True) == parts
+    assert visible_parts(parts, images=False) == [{"type": "text", "text": "rule"}]
+    assert visible_parts(None, images=False) == []
 
 
-def test_selected_model_spec_draft(monkeypatch):
-    monkeypatch.setattr(config, "SELECTED_MODEL", "qwen3.8-27b")
-    assert config.selected_model_spec()["draft"].endswith("Qwen3.8-27B-UD-Q2_K_XL.gguf")
-    monkeypatch.setattr(config, "SELECTED_MODEL", "bonsai-27b")
-    assert config.selected_model_spec()["draft"] is None
+def test_model_catalog_marks_draft_models():
+    catalog = {model["key"]: model for model in config.model_catalog()}
+    assert catalog["qwen3.8-27b"]["has_draft"] is True
+    assert catalog["bonsai-27b"]["has_draft"] is False
+
+
+def test_selected_model_spec_by_key():
+    assert config.selected_model_spec("qwen3.8-27b")["draft"].endswith(
+        "Qwen3.8-27B-UD-Q2_K_XL.gguf"
+    )
+    assert config.selected_model_spec("bonsai-27b")["draft"] is None
+    assert config.selected_model_spec("bonsai-27b")["key"] == "bonsai-27b"

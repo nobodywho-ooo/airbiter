@@ -1,13 +1,5 @@
-import os
+"""Shared pytest configuration.
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-
-
-@pytest.fixture(scope="session")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication([])
-    yield app
+Tests isolate their state by pointing ``AIRBITER_DATA_DIR`` at ``tmp_path``;
+there is no process-wide fixture to set up.
+"""

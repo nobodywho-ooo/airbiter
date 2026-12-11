@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 from platformdirs import user_data_dir
 
@@ -186,19 +187,31 @@ def game_dir(game_id: int) -> Path:
     return path
 
 
-def selected_model_spec() -> dict[str, str | None]:
+def selected_model_spec(key: str | None = None) -> dict[str, str | None]:
+    key = key or SELECTED_MODEL
     try:
-        spec = MODELS[SELECTED_MODEL]
+        spec = MODELS[key]
     except KeyError:
         raise SystemExit(
-            f"Unknown AIRBITER_MODEL={SELECTED_MODEL!r}. "
-            f"Known models: {', '.join(MODELS)}"
+            f"Unknown model {key!r}. Known models: {', '.join(MODELS)}"
         ) from None
     draft = spec.get("draft")
     return {
-        "key": SELECTED_MODEL,
+        "key": key,
         "label": spec["label"],
         "model": str(MODELS_DIR / spec["model"]),
         "mmproj": str(MODELS_DIR / spec["mmproj"]),
         "draft": str(MODELS_DIR / draft) if draft else None,
     }
+
+
+def model_catalog() -> list[dict[str, Any]]:
+    """The selectable models, for the per-rulebook preferences UI."""
+    return [
+        {
+            "key": key,
+            "label": spec["label"],
+            "has_draft": bool(spec.get("draft")),
+        }
+        for key, spec in MODELS.items()
+    ]

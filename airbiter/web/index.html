@@ -11,9 +11,6 @@
     <span class="brand">Airbiter</span>
     <span class="tagline">board game rules referee</span>
     <span class="spacer"></span>
-    <label class="toggle" title="Let the model reason before answering">
-      <input type="checkbox" id="thinking-toggle" checked> Think
-    </label>
     <span id="model-status" class="status loading">connecting…</span>
   </header>
 
@@ -34,7 +31,7 @@
     <div id="games" class="card-grid"></div>
   </section>
 
-  <!-- Chat: opened from a rulebook card. -->
+  <!-- Chat: opened from a rulebook card (after its settings are confirmed). -->
   <section id="chat-view" class="view" hidden>
     <div class="chat-layout">
       <aside class="pane chats-pane">
@@ -51,6 +48,7 @@
         <div class="pane-head">
           <h2 id="chat-title">Select a game to begin</h2>
           <div class="pane-head-right">
+            <span id="prepare-status" class="prepare" hidden></span>
             <span id="gen-indicator" class="gen" hidden><span class="spinner"></span><span id="gen-label">working…</span></span>
             <span id="context-usage" class="meta"></span>
             <button id="delete-chat" class="btn danger small">Delete chat</button>
@@ -63,11 +61,40 @@
           <div class="composer-actions">
             <button id="send" class="btn primary" disabled>Send</button>
             <button id="stop" class="btn danger" disabled>Stop</button>
+            <label class="toggle" title="Let the model reason before answering">
+              <input type="checkbox" id="thinking-toggle" checked> Think
+            </label>
           </div>
         </div>
       </section>
     </div>
   </section>
+
+  <!-- Per-rulebook preferences, shown when a card is opened. -->
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title">Rulebook settings</h2>
+      <p class="hint" id="settings-game"></p>
+      <label class="field">
+        <span class="field-label">Model</span>
+        <select id="settings-model"></select>
+      </label>
+      <label class="field check">
+        <input type="checkbox" id="settings-mtp">
+        <span>MTP speculative decoding <em>(faster, but doubles the KV cache)</em></span>
+      </label>
+      <label class="field check">
+        <input type="checkbox" id="settings-images">
+        <span>Include figures and diagrams from the rulebook</span>
+      </label>
+      <div class="modal-actions">
+        <span id="settings-status" class="meta"></span>
+        <span class="spacer"></span>
+        <button id="settings-cancel" class="btn">Cancel</button>
+        <button id="settings-ok" class="btn primary">Open rulebook</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast" hidden></div>
   <script src="/vendor/markdown-it.min.js"></script>

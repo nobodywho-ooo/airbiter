@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS games (
     token_count  INTEGER,
     image_count  INTEGER,
     ocr_pages    INTEGER,
+    text_token_count INTEGER,
+    model_key    TEXT,
+    mtp          INTEGER NOT NULL DEFAULT 0,
+    images       INTEGER NOT NULL DEFAULT 1,
     content      TEXT
 );
 CREATE TABLE IF NOT EXISTS chats (
@@ -65,7 +69,20 @@ _GAME_COLUMNS = {
     "token_count",
     "image_count",
     "ocr_pages",
+    "text_token_count",
+    "model_key",
+    "mtp",
+    "images",
     "content",
+}
+
+# Columns added after the first release; ``CREATE TABLE IF NOT EXISTS`` does not
+# add them to an existing database, so they are migrated in place.
+_MIGRATIONS = {
+    "text_token_count": "INTEGER",
+    "model_key": "TEXT",
+    "mtp": "INTEGER NOT NULL DEFAULT 0",
+    "images": "INTEGER NOT NULL DEFAULT 1",
 }
 
 
@@ -90,6 +107,15 @@ class Store:
         self._conn.execute("PRAGMA journal_mode = WAL")
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
+            existing = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(games)").fetchall()
+            }
+            for column, declaration in _MIGRATIONS.items():
+                if column not in existing:
+                    self._conn.execute(
+                        f"ALTER TABLE games ADD COLUMN {column} {declaration}"
+                    )
 
     def close(self) -> None:
         with self._lock:
@@ -131,7 +157,8 @@ class Store:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, name, status, error, page_count, char_count, "
-                "token_count, image_count, ocr_pages, created_at "
+                "token_count, text_token_count, image_count, ocr_pages, "
+                "model_key, mtp, images, created_at "
                 "FROM games ORDER BY id DESC"
             ).fetchall()
         return [_row_to_dict(row) for row in rows]

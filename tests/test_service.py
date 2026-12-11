@@ -1,7 +1,9 @@
+import time
 import types
 
 import pytest
 
+from airbiter import config
 from airbiter.service import Service
 from airbiter.storage import Store
 
@@ -31,20 +33,33 @@ class _Chat:
 
 class _Engine:
     label = "FakeModel"
-    mtp_enabled = False
 
     def __init__(self):
         self.model = types.SimpleNamespace(max_ctx=262144)
+        self.model_key = "fake-model"
+        self._mtp = False
         self.chat = _Chat()
         self.chats_created = 0
         self.last_thinking = None
+        self.last_mtp = None
+
+    @property
+    def mtp_enabled(self):
+        return self._mtp
+
+    def load(self, key=None, mtp=None):
+        self.model_key = key or self.model_key
+        self._mtp = bool(mtp)
+        self.model = types.SimpleNamespace(max_ctx=262144)
+        return self
 
     def resolve_n_ctx(self, tokens):
         return 8192
 
-    def new_chat(self, system_prompt=None, n_ctx=None, thinking=None):
+    def new_chat(self, system_prompt=None, n_ctx=None, thinking=None, mtp=None):
         self.chats_created += 1
         self.last_thinking = thinking
+        self.last_mtp = mtp
         return self.chat
 
 
@@ -53,6 +68,8 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setenv("AIRBITER_DATA_DIR", str(tmp_path))
     instance = Service(store=Store(tmp_path / "test.sqlite3"), engine=_Engine())
     instance._model_ready = True
+    instance._model_key = config.SELECTED_MODEL
+    instance._model_mtp = False
     yield instance
     instance.close()
 
@@ -128,7 +145,7 @@ def test_only_one_chat_is_live_at_a_time(service):
     list(service.ask(chat_a, "q"))
 
     assert service.engine.chats_created == 3
-    assert service._chat_game_id == game_a
+    assert service._chat_key[0] == game_a
 
 
 def test_toggling_thinking_rebuilds_the_chat(service):
@@ -157,8 +174,8 @@ def test_chat_cache_is_keyed_by_context_size(service):
     game_id = service.store.add_game("A", "a.pdf")
     service.store.update_game(game_id, status="ready", content=[], token_count=0)
 
-    service._get_chat(game_id, 8192, True)
-    service._get_chat(game_id, 16384, True)
+    service._get_chat(game_id, 8192, True, True)
+    service._get_chat(game_id, 16384, True, True)
 
     # A changed context window must rebuild the Chat, not reuse the old one.
     assert service.engine.chats_created == 2
@@ -173,7 +190,7 @@ def test_delete_game_drops_its_live_chat(service):
     service.delete_game(game_id)
 
     assert service._chat is None
-    assert service._chat_game_id is None
+    assert service._chat_key is None
 
 
 def test_ask_renames_chat_from_first_question(service):
@@ -187,14 +204,44 @@ def test_ask_renames_chat_from_first_question(service):
 
 
 def test_generation_is_serialised(service):
+    # A real answer is already running, so a second ask must fail rather than
+    # queue behind it.
+    service._active = {"chat_id": 2, "chat": object()}
     service._generation_lock.acquire()
     try:
         events = list(service.ask(1, "hi"))
     finally:
         service._generation_lock.release()
+        service._active = {}
     assert events == [
         {"type": "error", "message": "Another answer is still being generated."}
     ]
+
+
+def test_open_game_saves_settings_and_prepares(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+
+    settings = service.open_game(game_id, model=config.SELECTED_MODEL, mtp=False, images=False)
+    assert settings == {"model": config.SELECTED_MODEL, "mtp": False, "images": False}
+
+    game = service.store.get_game(game_id)
+    assert game["model_key"] == config.SELECTED_MODEL
+    assert game["images"] == 0
+
+    for _ in range(200):
+        if service.status()["prepare"]["state"] in ("ready", "error"):
+            break
+        time.sleep(0.01)
+    assert service.status()["prepare"]["state"] == "ready"
+
+
+def test_open_game_forces_mtp_off_without_draft(service):
+    game_id = service.store.add_game("Fake", "fake.pdf")
+    service.store.update_game(game_id, status="ready", content=[], token_count=0)
+    # bonsai-27b has no draft heads, so MTP cannot be enabled for it.
+    settings = service.open_game(game_id, model="bonsai-27b", mtp=True, images=True)
+    assert settings["mtp"] is False
 
 
 def test_explain_error_translates_oom():

@@ -155,6 +155,20 @@ class Handler(BaseHTTPRequestHandler):
             chat_id = self.service.add_chat(int(parts[2]))
             return self._send_json({"id": chat_id})
 
+        if len(parts) == 4 and parts[1] == "games" and parts[3] == "open":
+            game_id = int(parts[2])
+            payload = self._read_json()
+            try:
+                settings = self.service.open_game(
+                    game_id,
+                    model=payload.get("model"),
+                    mtp=payload.get("mtp"),
+                    images=payload.get("images"),
+                )
+            except ValueError as exc:
+                return self._error(str(exc))
+            return self._send_json({"ok": True, **settings})
+
         if len(parts) == 4 and parts[1] == "chats" and parts[3] == "ask":
             chat_id = int(parts[2])
             text = (self._read_json().get("text") or "").strip()

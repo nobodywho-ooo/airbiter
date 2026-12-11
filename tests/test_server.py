@@ -85,6 +85,13 @@ class _FakeService:
         self.thinking = bool(value)
         return self.thinking
 
+    def open_game(self, game_id, model=None, mtp=None, images=None):
+        return {
+            "model": model or "qwen3.8-27b",
+            "mtp": bool(mtp),
+            "images": True if images is None else bool(images),
+        }
+
 
 @pytest.fixture
 def server_url():
@@ -172,6 +179,15 @@ def test_stop_and_delete_routes(server_url):
     assert status == 200
     status, _ = _delete(server_url + "/api/chats/5")
     assert status == 200
+
+
+def test_open_game_route(server_url):
+    status, body = _post(
+        server_url + "/api/games/1/open",
+        json.dumps({"model": "gemma-4-12b", "mtp": False, "images": True}).encode(),
+    )
+    assert status == 200
+    assert json.loads(body) == {"ok": True, "model": "gemma-4-12b", "mtp": False, "images": True}
 
 
 def test_thinking_toggle_route(server_url):

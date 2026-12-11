@@ -236,15 +236,40 @@ const gameName = (id) => (state.games.find((g) => g.id === id) || {}).name || ''
 function renderStatus() {
   const el = $('#model-status');
   const s = state.status;
-  if (!s) { el.textContent = 'connecting…'; el.className = 'status loading'; return; }
-  if (s.error) { el.textContent = 'model failed: ' + s.error; el.className = 'status error'; return; }
-  if (!s.ready) { el.textContent = 'loading ' + s.model + '…'; el.className = 'status loading'; return; }
-  const bits = [s.model];
-  if (s.max_ctx) bits.push('max ' + Math.round(s.max_ctx / 1024) + 'k');
-  if (!s.ocr) bits.push('OCR unavailable');
-  el.textContent = bits.join(' · ');
-  el.className = 'status ready';
-  $('#send').disabled = state.generating;
+  if (!s) {
+    el.textContent = 'connecting…';
+    el.className = 'status loading';
+  } else if (s.error) {
+    el.textContent = 'model failed: ' + s.error;
+    el.className = 'status error';
+  } else if (!s.ready) {
+    el.textContent = 'loading ' + s.model + '…';
+    el.className = 'status loading';
+  } else {
+    const bits = [s.model];
+    if (s.max_ctx) bits.push('max ' + Math.round(s.max_ctx / 1024) + 'k');
+    if (!s.ocr) bits.push('OCR unavailable');
+    el.textContent = bits.join(' · ');
+    el.className = 'status ready';
+  }
+  renderPrepare();
+}
+
+// Show how far the current rulebook's context is from being ready, both in the
+// conversation header and (while it is open) in the settings dialog.
+function renderPrepare() {
+  const prep = (state.status && state.status.prepare) || null;
+  const banner = $('#prepare-status');
+  const active = prep && prep.game_id === state.activeGameId
+    && prep.state !== 'ready' && prep.state !== 'idle';
+  banner.hidden = !active;
+  banner.textContent = active ? (prep.message || prep.state) : '';
+
+  if ($('#settings-modal').hidden) return;
+  const mine = prep && prep.game_id === state.settingsGameId ? prep : null;
+  const status = $('#settings-status');
+  status.textContent = mine && mine.state !== 'idle' ? (mine.message || mine.state) : '';
+  status.className = 'meta ' + (mine ? mine.state : '');
 }
 
 // Keep the "Think" checkbox in step with the server, without clobbering it
@@ -279,9 +304,16 @@ async function refreshStatus() {
   return Boolean(state.status && (state.status.ready || state.status.error));
 }
 
+// Keep polling forever: the model can be swapped at any time (a rulebook can
+// pick a different one), so the header and prepare banner must stay live.
+let _polling = false;
 async function pollStatus() {
-  const settled = await refreshStatus();
-  if (!settled) setTimeout(pollStatus, 1000);
+  if (_polling) { await refreshStatus(); return; }
+  _polling = true;
+  for (;;) {
+    await refreshStatus();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
 }
 
 // -------------------------------------------------------------------- games
@@ -333,7 +365,7 @@ function renderGames() {
       deleteGame(game.id);
     });
 
-    const open = () => selectGame(game.id);
+    const open = () => openSettings(game.id);
     card.addEventListener('click', open);
     card.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -365,6 +397,87 @@ async function selectGame(id) {
   $('#chat-view').hidden = false;
   $('#game-title').textContent = gameName(id);
   await loadChats(id);
+}
+
+// ------------------------------------------------------------- preferences
+function populateModels(selected) {
+  const select = $('#settings-model');
+  select.innerHTML = '';
+  const models = (state.status && state.status.models) || [];
+  for (const model of models) {
+    const option = document.createElement('option');
+    option.value = model.key;
+    option.textContent = model.label;
+    if (model.has_draft) option.dataset.hasDraft = '1';
+    select.appendChild(option);
+  }
+  if (selected) select.value = selected;
+}
+
+// MTP is only possible on models that ship draft heads.
+function updateMtpAvailability() {
+  const option = $('#settings-model').selectedOptions[0];
+  const hasDraft = Boolean(option && option.dataset.hasDraft);
+  const mtp = $('#settings-mtp');
+  mtp.disabled = !hasDraft;
+  if (!hasDraft) mtp.checked = false;
+}
+
+// Opening a card shows its preferences and starts loading the context with the
+// saved settings right away, so the wait overlaps with choosing.
+async function openSettings(id) {
+  const game = state.games.find((g) => g.id === id);
+  if (!game) return;
+  if (!state.status || !state.status.models) await refreshStatus();
+  state.settingsGameId = id;
+  $('#settings-game').textContent = game.name;
+  populateModels(game.model_key);
+  $('#settings-mtp').checked = Boolean(game.mtp);
+  $('#settings-images').checked = game.images == null ? true : Boolean(game.images);
+  updateMtpAvailability();
+  $('#settings-status').textContent = '';
+  $('#settings-modal').hidden = false;
+  startPrepare(id);
+}
+
+function startPrepare(id, overrides) {
+  api('/api/games/' + id + '/open', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(overrides || {}),
+  }).then(() => refreshStatus()).catch((err) => {
+    logError('Could not start loading the rulebook: ' + err.message);
+  });
+}
+
+async function confirmSettings() {
+  const id = state.settingsGameId;
+  if (id == null) return;
+  const model = $('#settings-model').value;
+  const mtp = $('#settings-mtp').checked;
+  const images = $('#settings-images').checked;
+  try {
+    await api('/api/games/' + id + '/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, mtp, images }),
+    });
+  } catch (err) {
+    logError('Could not open rulebook: ' + err.message);
+    toast(err.message);
+    return;
+  }
+  const game = state.games.find((g) => g.id === id);
+  if (game) { game.model_key = model; game.mtp = mtp ? 1 : 0; game.images = images ? 1 : 0; }
+  state.settingsGameId = null;
+  $('#settings-modal').hidden = true;
+  await refreshStatus();
+  await selectGame(id);
+}
+
+function cancelSettings() {
+  state.settingsGameId = null;
+  $('#settings-modal').hidden = true;
 }
 
 async function uploadPdf(file) {
@@ -664,6 +777,12 @@ function init() {
   });
   $('#back-to-library').addEventListener('click', showLibrary);
   $('#delete-game').addEventListener('click', () => deleteGame(state.activeGameId));
+  $('#settings-model').addEventListener('change', updateMtpAvailability);
+  $('#settings-ok').addEventListener('click', confirmSettings);
+  $('#settings-cancel').addEventListener('click', cancelSettings);
+  $('#settings-modal').addEventListener('click', (event) => {
+    if (event.target === $('#settings-modal')) cancelSettings();
+  });
   $('#new-chat').addEventListener('click', newChat);
   $('#delete-chat').addEventListener('click', deleteChat);
   $('#send').addEventListener('click', send);
@@ -686,6 +805,9 @@ function init() {
       event.preventDefault();
       send();
     }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('#settings-modal').hidden) cancelSettings();
   });
   pollStatus();
   loadGames().catch((err) => {

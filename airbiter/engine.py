@@ -8,6 +8,7 @@ allocates a fresh context per request).
 
 from __future__ import annotations
 
+import gc
 import logging
 import math
 from typing import Any
@@ -47,6 +48,14 @@ def estimate_tokens(parts: list[dict[str, Any]]) -> tuple[int, int, int]:
     return text_tokens + image_tokens, text_tokens, image_tokens
 
 
+def visible_parts(parts: list[dict[str, Any]] | None, images: bool = True) -> list[dict[str, Any]]:
+    """Content parts to send, optionally dropping figures and diagrams."""
+    parts = parts or []
+    if images:
+        return parts
+    return [part for part in parts if part.get("type") == "text"]
+
+
 def build_history(
     system_prompt: str,
     rulebook_parts: list[dict[str, Any]] | None,
@@ -67,37 +76,54 @@ def build_history(
 class Engine:
     """Owns the single loaded model and creates chat contexts on demand.
 
-    The service keeps only one of those chats alive at a time.
+    The service keeps only one of those chats alive at a time. The model itself
+    can be swapped (the per-rulebook preferences pick a model), which drops the
+    previously loaded weights before building the new ones.
     """
 
     def __init__(self) -> None:
         self.spec = config.selected_model_spec()
         self.model = None
+        self._mtp = False
 
     @property
     def label(self) -> str:
         return self.spec["label"]
 
     @property
-    def mtp_enabled(self) -> bool:
-        """Whether MTP speculative decoding is available and switched on."""
-        return config.ENABLE_MTP and self.spec.get("draft") is not None
+    def model_key(self) -> str | None:
+        return self.spec.get("key")
 
-    def load(self) -> "Engine":
+    @property
+    def mtp_enabled(self) -> bool:
+        """Whether the loaded model has MTP draft heads available."""
+        return self._mtp
+
+    def load(self, key: str | None = None, mtp: bool | None = None) -> "Engine":
         from nobodywho import Model
 
-        draft = self.spec.get("draft") if config.ENABLE_MTP else None
+        spec = config.selected_model_spec(key)
+        use_mtp = config.ENABLE_MTP if mtp is None else bool(mtp)
+        # The draft heads are only loaded when MTP is actually wanted; loading
+        # them costs VRAM even when no chat opts in.
+        draft = spec["draft"] if (use_mtp and spec.get("draft")) else None
+        # Drop the previous weights before building the new ones so two models
+        # never sit in GPU memory at the same time.
+        self.model = None
+        gc.collect()
         log.info(
             "Loading model: %s%s",
-            self.spec["model"],
+            spec["model"],
             f" (MTP draft: {draft})" if draft else "",
         )
         self.model = Model(
-            self.spec["model"],
-            projection_model_path=self.spec["mmproj"],
+            spec["model"],
+            projection_model_path=spec["mmproj"],
             draft_model_path=draft,
             use_gpu_if_available=True,
         )
+        self.spec = spec
+        self._mtp = bool(draft)
         return self
 
     def resolve_n_ctx(self, rulebook_tokens: int = 0) -> int:
@@ -125,6 +151,7 @@ class Engine:
         system_prompt: str = SYSTEM_PROMPT,
         n_ctx: int | None = None,
         thinking: bool | None = None,
+        mtp: bool | None = None,
     ):
         from nobodywho import Chat, ContextShiftOptions, MtpConfig
 
@@ -132,18 +159,22 @@ class Engine:
             n_ctx = self.resolve_n_ctx(0)
         if thinking is None:
             thinking = config.ENABLE_REASONING
+        # MTP can only run if the loaded model actually has draft heads.
+        use_mtp = self._mtp if mtp is None else (bool(mtp) and self._mtp)
         # Pass the flag explicitly: the template only disables thinking when it
         # sees the variable set to false, not when it is absent.
         variables = {"enable_thinking": bool(thinking)}
-        mtp = None
-        if self.mtp_enabled:
-            mtp = MtpConfig(k_max=config.MTP_K_MAX, p_min=config.MTP_P_MIN)
+        mtp_config = (
+            MtpConfig(k_max=config.MTP_K_MAX, p_min=config.MTP_P_MIN)
+            if use_mtp
+            else None
+        )
         return Chat(
             self.model,
             n_ctx=n_ctx,
             system_prompt=system_prompt,
             template_variables=variables,
-            mtp=mtp,
+            mtp=mtp_config,
             # Never silently evict the rulebook to make room.
             context_shift=ContextShiftOptions(enabled=False),
             n_threads=config.N_THREADS,
