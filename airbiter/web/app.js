@@ -242,15 +242,18 @@ function renderStatus() {
   } else if (s.error) {
     el.textContent = 'model failed: ' + s.error;
     el.className = 'status error';
-  } else if (!s.ready) {
-    el.textContent = 'loading ' + s.model + '…';
-    el.className = 'status loading';
-  } else {
+  } else if (s.ready) {
     const bits = [s.model];
     if (s.max_ctx) bits.push('max ' + Math.round(s.max_ctx / 1024) + 'k');
     if (!s.ocr) bits.push('OCR unavailable');
     el.textContent = bits.join(' · ');
     el.className = 'status ready';
+  } else if (s.loading) {
+    el.textContent = 'loading ' + (s.model || 'model') + '…';
+    el.className = 'status loading';
+  } else {
+    el.textContent = 'no model loaded';
+    el.className = 'status idle';
   }
   renderPrepare();
 }

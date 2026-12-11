@@ -318,6 +318,18 @@ def test_explain_error_recognises_mtp_oom():
     assert "turn MTP off" in message
 
 
+def test_status_is_idle_before_any_model_loads(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIRBITER_DATA_DIR", str(tmp_path))
+    instance = Service(store=Store(tmp_path / "idle.sqlite3"), engine=_Engine())
+    try:
+        status = instance.status()
+        assert status["ready"] is False
+        assert status["loading"] is False
+        assert status["model"] is None
+    finally:
+        instance.close()
+
+
 def test_ask_before_model_ready(service):
     service._model_ready = False
     assert list(service.ask(1, "hi")) == [

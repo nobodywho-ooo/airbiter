@@ -74,10 +74,13 @@ class Service:
         self.store = store or Store()
         self.engine = engine or Engine()
         # The model currently in memory, and the settings it was loaded with.
+        # Nothing is loaded at startup; a rulebook's prepare loads its model.
         self._model_ready = False
+        self._model_loading = False
         self._model_error: str | None = None
         self._model_key: str | None = None
         self._model_mtp = False
+        self._loading_label: str | None = None
         self._model_lock = threading.Lock()
         self._chat_lock = threading.Lock()
         # Exactly one live Chat at a time. A Chat owns a KV cache sized for the
@@ -99,16 +102,15 @@ class Service:
         self._prepare: dict[str, Any] = {"game_id": None, "state": "idle", "message": ""}
 
     # ------------------------------------------------------------------ model
-    def load_model(self) -> None:
-        self._ensure_model(config.SELECTED_MODEL, config.ENABLE_MTP, raise_on_error=False)
-
     def _ensure_model(self, model_key: str | None, mtp: bool, raise_on_error: bool = True) -> None:
         """Load ``model_key`` (with draft heads when ``mtp``) if not already live."""
         with self._model_lock:
             if self._model_ready and self._model_key == model_key and self._model_mtp == bool(mtp):
                 return
             self._model_ready = False
+            self._model_loading = True
             self._model_error = None
+            self._loading_label = config.MODELS.get(model_key or "", {}).get("label") or model_key
             self._drop_chat()
             try:
                 self.engine.load(model_key, mtp)
@@ -121,13 +123,22 @@ class Service:
                 log.exception("Model failed to load")
                 if raise_on_error:
                     raise
+            finally:
+                self._model_loading = False
 
     def status(self) -> dict[str, Any]:
         model = self.engine.model
+        if self._model_ready:
+            label = self.engine.label
+        elif self._model_loading:
+            label = self._loading_label
+        else:
+            label = None
         return {
             "ready": self._model_ready,
+            "loading": self._model_loading,
             "error": self._model_error,
-            "model": self.engine.label,
+            "model": label,
             "model_key": self._model_key,
             "max_ctx": model.max_ctx if model is not None else None,
             "ocr": has_ocr(),

@@ -73,6 +73,7 @@ body {
 .status.ready { background: rgba(74, 107, 50, .35); color: #dcecc6; border-color: rgba(160, 200, 120, .4); }
 .status.error { background: rgba(139, 30, 30, .42); color: #f3c9c9; border-color: rgba(200, 110, 110, .45); }
 .status.loading { background: rgba(184, 137, 43, .25); color: #f0dcae; }
+.status.idle { background: rgba(0, 0, 0, .22); color: #b9a179; border-color: rgba(246, 223, 168, .2); }
 
 .toggle {
   display: inline-flex;

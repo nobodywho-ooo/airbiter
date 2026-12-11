@@ -28,12 +28,13 @@ games (PDFs)  ->  chats  ->  conversation
   is the **first user message**, as interleaved text/image parts, followed by a
   short acknowledgement. Everything is passed to `Chat.complete()` each turn; the
   underlying KV cache stays warm because the prefix is unchanged.
-- **Inference** — one model is loaded once and shared. Context shifting is
-  disabled so the rulebook is never silently evicted. The context window is
-  sized from the rulebook (or set explicitly in its settings); the app warns you
-  if it cannot fit. When the model has MTP draft heads, speculative decoding can
-  be enabled per rulebook (it is off by default; see
-  [MTP](#mtp-multi-token-prediction)).
+- **Inference** — one model is loaded on demand (when a rulebook is opened) and
+  shared. Nothing is loaded at startup, since the model is a per-rulebook
+  choice. Context shifting is disabled so the rulebook is never silently
+  evicted. The context window is sized from the rulebook (or set explicitly in
+  its settings); the app warns you if it cannot fit. When the model has MTP
+  draft heads, speculative decoding can be enabled per rulebook (it is off by
+  default; see [MTP](#mtp-multi-token-prediction)).
 - **Contexts** — exactly one `Chat` (and therefore one KV cache) is kept alive
   at a time. The `Chat` is keyed by **PDF**, not by conversation, so every chat
   of a book shares the already-prefilled rulebook and switching conversations

@@ -31,7 +31,8 @@ def main() -> None:
     port = server.server_address[1]
 
     threading.Thread(target=server.serve_forever, daemon=True, name="airbiter-http").start()
-    threading.Thread(target=service.load_model, daemon=True, name="airbiter-model").start()
+    # No model is loaded until a rulebook is opened: the model is a per-rulebook
+    # choice now, so loading one at startup would be wasted work.
 
     url = f"http://127.0.0.1:{port}/"
     log.info("Serving Airbiter at %s", url)
